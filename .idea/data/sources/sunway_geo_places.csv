@@ -1,0 +1,23 @@
+﻿name,category,mall,unit,address,is_chain,lat,lng,maps_url,price_level,has_student_discount,student_discount_note,rating,verified,source,category_check,notes
+5 Coffee,Cafe,Sunway Geo Avenue,K1-02,"Sunway Geo Avenue, K1-02",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,
+BG Supreme,Food,Sunway Geo Avenue,F-03-01,"Sunway Geo Avenue, F-03-01",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,
+Burger King,Food,Sunway Geo Avenue,E-01-11,"Sunway Geo Avenue, E-01-11",yes,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+Christine's Bakery,Dessert,Sunway Geo Avenue,B-01-01,"Sunway Geo Avenue, B-01-01",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,unit doesn't match its link (b-02-01-g3)
+Flower Girl Coffee,Cafe,Sunway Geo Avenue,A-01-10,"Sunway Geo Avenue, A-01-10",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+Giraffe Coffee,Cafe,Sunway Geo Avenue,E1-02-11,"Sunway Geo Avenue, E1-02-11",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+Guang Tai,Food,Sunway Geo Avenue,A1-01-07,"Jalan Lagoon Selatan, Bandar Sunway, 47500, Selangor",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,same unit as iTOR
+Hot & Roll,Food,Sunway Geo Avenue,K4-02,"Sunway Geo Avenue, K4-02",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,
+Kean Seng Kopitiam,Food,Sunway Geo Avenue,E1-01-08,"Sunway Geo Avenue, E1-01-08",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+Kushiya,Food,Sunway Geo Avenue,F-01-06,"Sunway Geo Avenue, F-01-06",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+LIM KO PI,Cafe,Sunway Geo Avenue,A1-01-02,"Sunway Geo Avenue, A1-01-02",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,
+Met,Food,Sunway Geo Avenue,K5-01,"Sunway Geo Avenue, K5-01",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,
+Mr. Tasty,Food,Sunway Geo Avenue,D-01-01,"Sunway Geo Avenue, D-01-01",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,
+OLDTOWN White Coffee,Cafe,Sunway Geo Avenue,A-01-06,"Sunway Geo Avenue, A-01-06",yes,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+Padi's Corner,Food,Sunway Geo Avenue,K2-01,"Sunway Geo Avenue, K2-01",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,same unit as SEJUK
+Restaurant Star Kebab,Food,Sunway Geo Avenue,E-01-03,"Sunway Geo Avenue, E-01-03",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+SEJUK,Cafe,Sunway Geo Avenue,K2-01,"Sunway Geo Avenue, K2-01",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,same unit as Padi's Corner
+Sweettime Dessert,Dessert,Sunway Geo Avenue,01-01-001C,"Sunway Geo Avenue, 01-01-001C",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+Tealive,Cafe,Sunway Geo Avenue,3-01,"Sunway Geo Avenue, 3-01",yes,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+Tsuen Wan,Food,Sunway Geo Avenue,B-01-05,"Block B, Jalan Lagoon Selatan, Sunway South Quay, Bandar Sunway, 47500 Subang Jaya",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+Vel's Banana Leaf,Food,Sunway Geo Avenue,B-01-10,"Sunway Geo Avenue, B-01-10",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),,
+iTOR,Food,Sunway Geo Avenue,A1-01-07,"Sunway Geo Avenue, A1-01-07",no,,,,,,,,no,sunwaysuperapp.com.my merchants (2026-12-10),check,same unit as Guang Tai
