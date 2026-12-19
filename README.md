@@ -1,34 +1,197 @@
 # Explora
 
-A Malaysian Dianping-style guide for international students near Sunway: food, drinks and things to do, with filters for category, price, distance, student discount and rating.
+A guide to food, drinks, student deals and things to do around Bandar Sunway, for Monash Malaysia students.
 
-This repository currently holds the place data and the scripts that build it. The web app is not here yet.
+- **Students** browse 394 places, save favourites, buy or claim student deals, and keep vouchers in a wallet. They also earn coins, finish quests and dress up a pixel companion.
+- **Merchants** apply to join, post deals, check in vouchers at the counter, and buy featured banners or sponsored cards.
+- **Admins** check payments against receipts, approve merchants, manage the payment QR code and watch revenue.
 
-## Layout
+Payments are manual for now. The buyer scans a DuitNow QR code, pays, and uploads a receipt. An admin approves it, and only then does the voucher or promotion unlock.
+
+The earlier pixel-art prototype is kept in `archive/pixel-prototype/`.
+
+## How it is built
 
 ```
-data/
-  places_merged.csv        final working table (edit copy in a spreadsheet, export back here)
-  raw/places_v2_raw.csv    one dated snapshot of the OpenStreetMap export
-  sources/                 cleaned OSM rows + the Sunway Square and Sunway Geo Avenue lists
+web/                     the website: static HTML, CSS and JavaScript, no build step
+  index.html             page shell, Content-Security-Policy, script order
+  js/core.js             data model, search, filters, saved places
+  js/backend.js          Supabase client, sign-in, uploads, and paymentsService
+  js/app.js              router, home, explore, place and deal pages, sign-in pages
+  js/views-wallet.js     checkout, wallet, passport, companion
+  js/views-merchant.js   merchant onboarding and dashboard
+  js/views-admin.js      payment queue, orders, merchants, revenue, settings, users
+  js/map.js, pixel.js    schematic map, pixel companion art
+  data/                  places and curated content (see "Edit content")
+  vendor/                supabase-js 2.120.1, qrcode-generator 2.0.4 (both MIT)
+  config.example.js      template for config.js (config.js itself is generated and not committed)
+supabase/
+  migrations/            database tables, row-level security, server functions, storage buckets
+  seed.sql               quests, companion items, tips, preview deals (generated)
 scripts/
-  fetch_places.py          pulls places from OpenStreetMap (Overpass API)
-  clean_places.py          drops roads/car parks, merges the Sunway Lagoon rides, removes duplicates
-  merge_places.py          merges OSM + Sunway Square + Sunway Geo Avenue into places_merged.csv
+  write-config.mjs       writes web/config.js from environment variables
+  build-seed.mjs         rebuilds supabase/seed.sql from web/data/
+tests/                   database security tests and a full browser test (see "Tests")
 ```
 
-## Rebuild the data
+The backend is [Supabase](https://supabase.com): Auth for accounts, Postgres for data, and Storage for receipts and logos.
 
-Needs Python 3 only (standard library).
+### Where the security lives
+
+The browser only ever has the **anon (publishable) key**. That key can do only what the database allows:
+
+- **Row-level security on every table.** Students see only their own profile, orders, vouchers, receipts, saved places and companion items. Merchants see only their own store, deals and promotions.
+- **No direct writes to anything that matters.** The browser cannot write coins, roles, voucher status, order status or prices. A user may only edit their display name and companion. Everything else goes through server functions in `20261219000300_functions.sql`, which check who is calling.
+  - Only an admin can approve an order.
+  - Approving an order is a single transaction: it issues the voucher and coins exactly once and re-checks stock.
+  - Only the merchant who owns a voucher's deal can redeem it, and only once. Cashback is worked out on the server, capped by the deal.
+  - Users cannot change their own role.
+- **Receipts** go to a private bucket.
+  - Each file must sit in the uploader's own folder and belong to their own open order.
+  - Allowed types are PNG, JPG, WEBP and PDF, up to 5 MB. The bucket enforces this, not just the page.
+  - Admins see receipts through signed links that expire after 10 minutes.
+- **No secrets in the code.** `config.js` is generated from environment variables. The script refuses the service_role or secret key, and so does the site at runtime.
+- **Content-Security-Policy.** Scripts load only from the site itself. Images and API calls are allowed only from `*.supabase.co`.
+
+`tests/` proves these rules (97 database checks, 70 browser checks). See "Tests".
+
+## Set up Supabase (once)
+
+1. Create a project at supabase.com. Pick the Singapore region; it is closest.
+2. **Run the database files** in **SQL Editor**, in this order:
+   1. `supabase/migrations/20261219000100_schema.sql`
+   2. `supabase/migrations/20261219000200_security.sql`
+   3. `supabase/migrations/20261219000300_functions.sql`
+   4. `supabase/migrations/20261219000400_storage.sql`
+   5. `supabase/seed.sql`
+
+   With the Supabase CLI, use `supabase link` then `supabase db push`, and run `seed.sql` in the SQL Editor.
+3. Under **Authentication**:
+   - **Sign In / Providers > Email:** keep **Confirm email** on. The Verified Student badge relies on it: it is given only to confirmed `@student.monash.edu` addresses.
+   - **Minimum password length:** set it to 8.
+   - **URL Configuration:**
+     - **Site URL:** your website address, e.g. `https://explora-sunway.netlify.app`.
+     - **Redirect URLs:** add the same address with `/**` on the end. If you test locally, also add `http://localhost:8000/**`.
+   - **Google (optional):** enable it under Providers and follow Supabase's guide for the Google client ID. Then set `EXPLORA_GOOGLE_AUTH=true`.
+   - **Email (before real users arrive):** Supabase's built-in email sender has a low hourly limit. Under **Emails > SMTP Settings**, connect an email service such as Resend or Brevo.
+4. **Make yourself admin.** Sign up on the site, confirm your email, then run this in the SQL Editor:
+   ```sql
+   update public.profiles set role = 'admin' where email = 'you@example.com';
+   ```
+   After that, an admin can change other users' roles in **Admin > Users**.
+5. **Upload the payment QR code** in **Admin > Payment settings**, and set the recipient name and instructions.
+   - The site falls back to `web/assets/payment-qr.png` until you do. That file shows a personal name, so it is in `.gitignore` and is not in the repository.
+
+## Run the website
+
+1. Put your project's values in a `.env` file in the repository root. Find them in **Project Settings > API**. `.env` is ignored by git.
+   ```
+   SUPABASE_URL=https://abcdefgh.supabase.co
+   SUPABASE_ANON_KEY=eyJ...            # the anon / publishable key, never service_role
+   EXPLORA_GOOGLE_AUTH=false
+   ```
+2. Generate the config, then serve the folder:
+   ```bash
+   node scripts/write-config.mjs
+   cd web && python -m http.server 8000
+   ```
+3. Open http://localhost:8000.
+
+Opening `web/index.html` straight from disk still works, as a read-only preview: places, map, guides and preview deals. Sign-in, vouchers and payments need the backend, so use a server.
+
+### Deploy
+
+Netlify, Vercel or Cloudflare Pages all work:
+
+| Setting | Value |
+|---|---|
+| Build command | `node scripts/write-config.mjs` |
+| Publish directory | `web` |
+| Environment variables | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and optionally `EXPLORA_GOOGLE_AUTH` |
+
+Then add the live address to the Supabase **Site URL** and **Redirect URLs**. If your Supabase project uses a custom domain, add it to `connect-src` and `img-src` in the Content-Security-Policy in `web/index.html`.
+
+## How payment works
+
+1. The buyer presses **Buy** (a deal) or **Book** (a promotion). The server creates an order with a unique reference such as `EXP-26-4F9K` and fixes the price.
+2. Checkout shows the QR code, the exact amount and the reference. The buyer pays in their banking app or e-wallet and puts the reference in the transfer remark.
+3. The buyer uploads the receipt, and the order becomes **Pending verification**.
+4. An admin opens **Admin > Payment queue** and compares the receipt with the e-wallet's transaction history.
+   - **Approve** issues the voucher and coins, or switches the promotion on.
+   - **Reject** needs a reason, and the buyer can upload again.
+5. The buyer sees the status in the **Wallet**; merchants see it in **Billing**. The page refreshes itself while a receipt is pending.
+
+Free deals skip payment and go straight to the wallet. A buyer can have at most 5 unpaid orders at once, and stock counts orders reserved in the last 24 hours.
+
+**Moving to a payment gateway later** (Billplz, ToyyibPay, Stripe FPX and so on):
+
+- Replace the bodies of `startDealCheckout` and `startPromotionCheckout` in `X.paymentsService` (`web/js/backend.js`) so they redirect to the gateway.
+- Add a webhook, e.g. a Supabase Edge Function, that checks the gateway's signature and then calls `confirm_gateway_payment(order_id, provider, transaction_id, amount)` with the service_role key.
+  - That function is closed to browsers. It checks the amount, and it is safe to call twice.
+  - The rest of the site does not change.
+
+## Edit content
+
+| What | Where |
+|---|---|
+| Places (all 394) | generated from `.idea/data/explora_places_merged.csv` into `web/data/places.js`. After editing the CSV, run `python .idea/scripts/build_web_data.py`. |
+| Descriptions, price ranges, ratings, practical tags, featured picks, photo choice | `web/data/curation.js` (keyed by place `id`) |
+| Real merchant deals | created by merchants in the site; stored in the database |
+| Preview deals, quests, companion items, tips | `web/data/offers.js`, `guides.js` and `scripts/build-seed.mjs`. Run `node scripts/build-seed.mjs`, then run the new `supabase/seed.sql`. It only adds missing rows. |
+| Hero slides, Passport text | `web/data/site.js`. Approved featured banners are shown before these. |
+| QR code, recipient name, payment instructions, promotion prices | **Admin > Payment settings** |
+| Which illustrative photo a place gets | `web/data/photos.js` and `web/assets/photos/` |
+
+## What is real and what is a preview
+
+- **Preview deals** are the 15 sample offers from `offers.js`. No store has agreed to them, so they are marked *Preview* and **cannot be bought or claimed**. When a store's real application is approved, its preview deal is hidden.
+- **Cashback** is recorded as credit in the student's wallet. Nothing pays it out yet, so decide how (and whether) it will be paid before promising it.
+- **Prices, ratings and practical tags** (halal, Wi-Fi and so on) exist for about 60 curated places and are **not verified**.
+- **Map** is a schematic SVG, so no API key is needed. Mall shops are pinned at their mall, and walking times are straight-line estimates.
+- **Photos** are illustrative Unsplash photos and don't show the actual venues. The site labels them.
+- **Passport stamps** for visiting places are not built yet.
+
+## Tests
+
+The tests run the real migrations in [PGlite](https://pglite.dev), which is Postgres compiled to WebAssembly with row-level security switched on. A small local server stands in for Supabase's Auth, REST and Storage APIs, so no Supabase project is needed. It is a close emulation, not Supabase itself, so do a manual check on a real project before launch too.
 
 ```bash
-python3 scripts/fetch_places.py    # optional, needs internet; overwrites data/raw/places_v2_raw.csv
-python3 scripts/clean_places.py
-python3 scripts/merge_places.py
+cd tests
+npm install
+npm run test:db        # 97 database and security checks
+npm run server         # in a second terminal: local stand-in on http://127.0.0.1:8780
+npm run test:e2e       # 70 checks driving Chrome through every role
 ```
 
-Edit the `CENTRES` list at the top of `fetch_places.py` to change the search areas.
-Put your contact email in `UA` before running it.
+The browser test needs Google Chrome. Set `CHROME_PATH` if Chrome is not in the usual place. Restart the server before each browser run, because the test creates fixed accounts.
+
+## Rebuild the place data
+
+Needs Python 3 only (standard library). The scripts and CSVs live under `.idea/`.
+
+```bash
+python .idea/scripts/fetch_places_v2.py    # optional, needs internet; overwrites .idea/data/raw/places_v2_raw.csv
+python .idea/scripts/clean_places.py
+python .idea/scripts/merge_places.py
+python .idea/scripts/build_web_data.py     # writes web/data/places.js
+```
+
+Edit the `CENTRES` list at the top of the fetch script to change the search areas. Put your contact email in `UA` before running it.
+
+## Before real users and real money
+
+The software side is ready for a pilot. These are not software problems, and they need an owner:
+
+- **Where the money goes.** Payments land in whichever e-wallet the QR code belongs to.
+  - A personal Touch 'n Go account is fine for a class demo.
+  - For real merchants and students, use a business account. Personal e-wallets have transaction limits and are not meant for business income.
+- **Refunds.** Rejected and cancelled orders don't return money automatically. Write down who refunds a wrong or duplicate transfer, and how quickly.
+- **Personal data (PDPA 2010).** The site stores names, emails, merchant phone numbers and payment receipts. Before launch:
+  - publish a privacy notice;
+  - say how long receipts are kept;
+  - say who on the team can see them.
+- **Merchant consent.** Only list a deal once the store has agreed to it in writing. Preview deals already name real stores, so keep them clearly marked or remove them.
+- **Promotion statistics.** Impressions and clicks are counted once per browser session. Someone determined could still inflate them, so treat them as estimates.
 
 ## Data sources and credit
 
@@ -36,16 +199,7 @@ Put your contact email in `UA` before running it.
 - Sunway Square tenants: sunwaysquare.com mall directory (names and unit numbers only), checked 2026-12-10.
 - Sunway Geo Avenue tenants: sunwaysuperapp.com.my merchants page (names and unit numbers only), checked 2026-12-10.
 
-## Known gaps
-
-- Every row is `verified = no` until a teammate checks it.
-- Price level, student discount and rating are empty and must be filled by hand.
-- Mall shops have no coordinates (`needs_coords = yes`); use the mall point at first.
-- Categories for mall shops were guessed from names; rows with `category_check` need a look.
-- OSM has no bowling, KTV or escape rooms here, and Sunway Pyramid is only partly covered.
-- Category and chain flags are best guesses.
-
 ## Working as a team
 
-Do manual checking in a shared spreadsheet, then export the CSV and let one person commit it. Editing the CSV directly from several computers causes merge conflicts.
-Never commit keys or passwords. Put them in `.env` (already ignored).
+- Do manual checking in a shared spreadsheet, then export the CSV and let one person commit it. Editing the CSV directly from several computers causes merge conflicts.
+- Never commit keys or passwords. `.env`, `web/config.js` and `web/assets/payment-qr.png` are already ignored.

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F0F7FF">
+  <title>Explora · Sunway student deals</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <!-- Global top bar -->
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon" data-icon="pin"></span>
+        <span class="brand-name">EXPLORA</span>
+      </div>
+      <button class="points-pill" id="pointsPill" aria-label="Points balance, open wallet">
+        <span data-icon="coin"></span>
+        <span class="points-value" id="pointsValue">350</span>
+        <span class="points-unit">PTS</span>
+      </button>
+    </header>
+
+    <main class="views">
+      <!-- ============ EXPLORE ============ -->
+      <section class="view active" id="view-explore" aria-label="Explore">
+        <div class="companion-strip card" id="companionStrip">
+          <div class="mini-pet" id="miniPet"></div>
+          <div class="bubble" id="tipBubble" role="status"></div>
+        </div>
+
+        <div class="promo-wrap">
+          <div class="promo-track" id="promoTrack"></div>
+          <div class="promo-dots" id="promoDots"></div>
+        </div>
+
+        <div class="search card">
+          <span data-icon="search"></span>
+          <input id="searchInput" type="search" placeholder="Search ramen, matcha, SS15…" autocomplete="off" aria-label="Search places">
+          <button class="filter-toggle" id="filterToggle" aria-expanded="false" aria-controls="filterPanel">
+            Filters <span class="badge-count" id="filterCount" hidden>0</span>
+          </button>
+        </div>
+
+        <div class="chip-row" id="catChips" role="tablist" aria-label="Category"></div>
+
+        <div class="filter-panel card" id="filterPanel" hidden>
+          <div class="filter-group">
+            <div class="filter-label">PRICE</div>
+            <div class="seg" id="priceSeg"></div>
+          </div>
+          <div class="filter-group">
+            <div class="filter-label">MAX WALK FROM MONASH</div>
+            <div class="seg" id="walkSeg"></div>
+          </div>
+          <div class="filter-group">
+            <div class="filter-label">SORT BY</div>
+            <div class="seg" id="sortSeg"></div>
+          </div>
+          <div class="filter-group row">
+            <label class="switch"><input type="checkbox" id="dealsOnly"><span></span> Deals only</label>
+            <button class="link-btn" id="clearFilters">Clear all</button>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2>STUDENT HACKS</h2>
+          <span class="muted small">swipe →</span>
+        </div>
+        <div class="hacks" id="hacks"></div>
+
+        <div class="section-head">
+          <h2 id="feedTitle">NEARBY DEALS</h2>
+          <span class="muted small" id="feedCount"></span>
+        </div>
+        <div class="feed" id="feed"></div>
+        <button class="btn btn-ghost wide" id="loadMore" hidden>Load more</button>
+
+        <p class="credits">
+          Places: © OpenStreetMap contributors (ODbL), sunwaysquare.com and sunwaysuperapp.com.my directories.
+          Ratings, prices, deals, promos and sponsorships are <b>sample data</b> for this prototype.
+        </p>
+      </section>
+
+      <!-- ============ MAP ============ -->
+      <section class="view" id="view-map" aria-label="Map">
+        <div class="chip-row" id="mapChips"></div>
+        <div class="map-box card">
+          <svg id="mapSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Stylised map of Bandar Sunway, SS15 and Monash"></svg>
+          <div class="map-ctrls">
+            <button class="icon-btn" id="zoomIn" aria-label="Zoom in">+</button>
+            <button class="icon-btn" id="zoomOut" aria-label="Zoom out">−</button>
+            <button class="icon-btn" id="zoomReset" aria-label="Centre on Monash" data-icon="cap"></button>
+          </div>
+          <div class="map-legend" id="mapLegend"></div>
+        </div>
+        <div class="map-preview card" id="mapPreview" hidden></div>
+        <p class="credits">Stylised map, not to scale for roads. Mall shops are pinned at their mall; BRT stops are approximate. © OpenStreetMap contributors.</p>
+      </section>
+
+      <!-- ============ COMPANION ============ -->
+      <section class="view" id="view-companion" aria-label="Companion">
+        <div class="stage card">
+          <div class="stage-top">
+            <div class="pet-switch" id="petSwitch"></div>
+            <div class="pet-name" id="petName"></div>
+          </div>
+          <div class="stage-floor">
+            <div class="bubble bubble-big" id="stageBubble"></div>
+            <button class="pet-big" id="bigPet" aria-label="Pet your companion"></button>
+          </div>
+        </div>
+
+        <div class="closet card">
+          <div class="closet-head">
+            <h2>CLOSET &amp; SHOP</h2>
+            <span class="muted small" id="ownedCount"></span>
+          </div>
+          <div class="tabs" id="closetTabs" role="tablist"></div>
+          <div class="items" id="closetItems"></div>
+        </div>
+      </section>
+
+      <!-- ============ WALLET ============ -->
+      <section class="view" id="view-wallet" aria-label="Wallet">
+        <div class="profile card" id="profileCard"></div>
+
+        <div class="section-head"><h2>ACTIVE VOUCHERS</h2><span class="muted small" id="voucherCount"></span></div>
+        <div id="vouchers"></div>
+
+        <div class="section-head"><h2>WEEKLY QUESTS</h2><span class="muted small">resets Mon</span></div>
+        <div id="quests"></div>
+
+        <div class="section-head"><h2>CASHBACK HISTORY</h2></div>
+        <div class="card list" id="history"></div>
+
+        <div class="card insights-toggle">
+          <div>
+            <div class="pix">MERCHANT AD INSIGHTS</div>
+            <div class="muted small">Preview what SME advertisers see</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="insightsToggle"><span></span></label>
+        </div>
+        <div id="insights" hidden></div>
+
+        <button class="btn btn-ghost wide" id="resetDemo">Reset demo data</button>
+      </section>
+    </main>
+
+    <!-- Bottom nav -->
+    <nav class="bottom-nav" aria-label="Main">
+      <button class="nav-btn active" data-tab="explore"><span data-icon="house"></span><span>Explore</span></button>
+      <button class="nav-btn" data-tab="map"><span data-icon="pin"></span><span>Map</span></button>
+      <button class="nav-btn" data-tab="companion"><span data-icon="paw"></span><span>Companion</span></button>
+      <button class="nav-btn" data-tab="wallet"><span data-icon="wallet"></span><span>Wallet</span></button>
+    </nav>
+
+    <!-- Deal modal -->
+    <div class="modal-backdrop" id="modal" hidden>
+      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <button class="modal-close icon-btn" id="modalClose" aria-label="Close">✕</button>
+        <div id="modalBody"></div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <div class="confetti" id="confetti" aria-hidden="true"></div>
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/pixel.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

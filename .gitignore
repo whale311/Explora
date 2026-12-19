@@ -1,0 +1,10 @@
+# Secrets and per-deployment settings
+.env
+.env.*
+web/config.js
+
+# Personal payment QR (shows the account holder's name). Upload it in
+# Admin > Payment settings instead, or remove this line to commit the file.
+web/assets/payment-qr.png
+
+node_modules/

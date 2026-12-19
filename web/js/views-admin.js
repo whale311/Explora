@@ -1,0 +1,352 @@
+/* Admin views: payment verification queue, all orders, merchants, revenue, settings, users.
+   Every action here is re-checked on the server (public.is_admin() in each function). */
+(function () {
+  'use strict';
+  const X = window.X;
+  const { esc, $, $$, icon } = X;
+  const B = X.backend;
+  const pay = X.paymentsService;
+  const R = (X.routes = X.routes || {});
+  const ui = () => X.ui;
+  const fmtDT = iso => (iso ? new Date(iso).toLocaleString('en-MY', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–');
+  const TABS = [['queue', 'Payment queue'], ['orders', 'All orders'], ['merchants', 'Merchants'], ['revenue', 'Revenue'], ['settings', 'Payment settings'], ['users', 'Users']];
+  const TYPE = { student_deal: 'Student deal', merchant_promotion: 'Merchant promotion' };
+
+  R.admin = (seg, q) => {
+    const U = ui();
+    U.title('Admin');
+    U.setRefresh(() => U.rerender());
+    const u = X.store.user();
+    if (!u) { U.main.innerHTML = `<div class="container">${U.signInPrompt('Sign in', 'The admin area is for the Explora team.', '/admin')}</div>`; return; }
+    if (u.role !== 'admin') {
+      U.main.innerHTML = `<div class="container"><div class="card empty" style="margin-top:40px"><div class="empty-icon">${icon('shield')}</div><h1 style="font-size:26px">Admins only</h1><p>This area is for the Explora team.</p></div></div>`;
+      return;
+    }
+    const tab = TABS.some(t => t[0] === q.get('tab')) ? q.get('tab') : 'queue';
+    U.main.innerHTML = `<div class="container wide">
+      <div class="page-head"><div><span class="eyebrow">Explora team</span><h1>Admin</h1></div><span id="pendingPill"></span></div>
+      <nav class="segmented tabs scroll-x" aria-label="Admin sections" style="margin-bottom:20px">
+        ${TABS.map(([k, l]) => `<a href="#/admin?tab=${k}" ${tab === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}
+      </nav>
+      <div id="aBody">${U.loadingHTML()}</div></div>`;
+    const tok = U.token();
+    const show = html => { if (U.alive(tok)) $('#aBody').innerHTML = html; };
+    const fail = e => show(U.errorHTML(e.message));
+    ({ queue, orders, merchants, revenue, settings, users })[tab](q, show, fail, tok);
+  };
+
+  async function withPayers(list) {
+    const ids = [...new Set(list.map(o => o.user_id))];
+    if (!ids.length) return {};
+    const rows = await B.select('profiles', { cols: 'id,email,full_name,role,student_verified', where: q => q.in('id', ids) });
+    return Object.fromEntries(rows.map(r => [r.id, r]));
+  }
+
+  // ------------------------------------------------------------------
+  // Verification queue: list on the left, order + receipt side by side
+  // ------------------------------------------------------------------
+  function queue(q, show, fail, tok) {
+    pay.queue().then(async list => {
+      const payers = await withPayers(list);
+      if (!ui().alive(tok)) return;
+      if (!list.length) { show(`<div class="card empty"><div class="empty-icon">${icon('check')}</div><h2>All caught up</h2><p>No payments are waiting for verification.</p></div>`); return; }
+      const sel = list.find(o => o.id === q.get('order')) || list[0];
+      show(`<div class="queue">
+        <nav class="card queue-list" aria-label="Pending payments">
+          <div class="small muted" style="padding:12px 14px 4px">${list.length} waiting · oldest first</div>
+          ${list.map(o => `<a href="#/admin?tab=queue&order=${o.id}" class="${o.id === sel.id ? 'sel' : ''}" ${o.id === sel.id ? 'aria-current="true"' : ''}>
+            <strong>${esc(o.payment_ref_code)}</strong><span>${X.fmtRM(o.amount_rm)}</span>
+            <small>${esc(TYPE[o.order_type])} · ${esc(fmtDT(o.submitted_at))}</small></a>`).join('')}
+        </nav>
+        <div id="orderPane"></div></div>`);
+      renderOrderPane(sel, payers[sel.user_id]);
+    }).catch(fail);
+  }
+
+  function renderOrderPane(o, payer) {
+    const U = ui();
+    const box = $('#orderPane');
+    const canAct = ['pending_verification', 'awaiting_payment'].includes(o.status);
+    box.innerHTML = `<div class="verify">
+      <section class="card pad">
+        <div class="chips" style="justify-content:space-between">${U.statusChip(o.status)}<span class="small muted">${esc(TYPE[o.order_type])}</span></div>
+        <div class="expect"><span>Expected amount</span><strong>${X.fmtRM(o.amount_rm)}</strong></div>
+        <div class="expect"><span>Reference to find in the transfer remark</span><strong class="mono">${esc(o.payment_ref_code)}</strong></div>
+        <dl class="info-list">
+          <div><dt>Item</dt><dd>${esc(o.item_label)}</dd></div>
+          <div><dt>Merchant</dt><dd>${esc(o.merchant_name)}</dd></div>
+          <div><dt>Payer account</dt><dd>${payer ? `${esc(payer.full_name || '–')}<br><span class="small muted">${esc(payer.email)}${payer.student_verified ? ' · verified student' : ''}</span>` : '–'}</dd></div>
+          <div><dt>Sender name</dt><dd>${esc(o.sender_name || '–')}</dd></div>
+          <div><dt>Payer note</dt><dd>${esc(o.payer_note || '–')}</dd></div>
+          <div><dt>Submitted</dt><dd>${esc(fmtDT(o.submitted_at))}</dd></div>
+          <div><dt>Created</dt><dd>${esc(fmtDT(o.created_at))}</dd></div>
+          ${o.rejection_reason ? `<div><dt>Last rejection</dt><dd>${esc(o.rejection_reason)}</dd></div>` : ''}
+          ${o.verified_at ? `<div><dt>Verified</dt><dd>${esc(fmtDT(o.verified_at))}</dd></div>` : ''}
+        </dl>
+        ${canAct ? `<p class="small muted">Approve only after you see ${X.fmtRM(o.amount_rm)} with reference ${esc(o.payment_ref_code)} arrive in the account.</p>
+          <div class="form-actions">
+            <button class="btn btn-primary" data-approve="${o.id}">${icon('check')} Approve</button>
+            <button class="btn btn-secondary" data-reject="${o.id}">Reject</button>
+          </div>` : ''}
+      </section>
+      <section class="card pad receipt-pane" aria-label="Receipt">
+        <div class="receipt-tools"><strong>Receipt</strong>
+          <span><button class="icon-btn" data-zoom="-1" aria-label="Zoom out">${icon('minus')}</button><button class="icon-btn" data-zoom="0" aria-label="Fit to width">${icon('grid')}</button><button class="icon-btn" data-zoom="1" aria-label="Zoom in">${icon('plus')}</button></span></div>
+        <div class="receipt-view" id="rcpt">${o.receipt_path ? U.loadingHTML('Loading receipt…') : '<p class="muted">No receipt uploaded. You can still approve if the transfer is in the account.</p>'}</div>
+      </section></div>`;
+    if (o.receipt_path) {
+      pay.receiptUrl(o.receipt_path).then(url => {
+        const v = $('#rcpt'); if (!v) return;
+        if (/\.pdf$/i.test(o.receipt_path)) v.innerHTML = `<p>PDF receipt.</p><a class="btn btn-secondary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${icon('external')} Open PDF (link valid 10 minutes)</a>`;
+        else v.innerHTML = `<img src="${esc(url)}" alt="Payment receipt for ${esc(o.payment_ref_code)}" style="width:100%" data-z="1">`;
+      }).catch(e => { const v = $('#rcpt'); if (v) v.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
+    }
+  }
+
+  // zoom the receipt
+  document.addEventListener('click', e => {
+    const z = e.target.closest('[data-zoom]');
+    const img = $('#rcpt img');
+    if (z && img) {
+      const cur = Number(img.dataset.z);
+      const next = z.dataset.zoom === '0' ? 1 : Math.min(4, Math.max(1, cur + Number(z.dataset.zoom) * 0.5));
+      img.dataset.z = next; img.style.width = next * 100 + '%';
+    } else if (e.target.matches && e.target.matches('#rcpt img')) {
+      const nz = Number(e.target.dataset.z) > 1 ? 1 : 2;
+      e.target.dataset.z = nz; e.target.style.width = nz * 100 + '%';
+    }
+  });
+
+  // approve / reject (queue and orders tabs)
+  document.addEventListener('click', e => {
+    const a = e.target.closest('[data-approve]');
+    const r = e.target.closest('[data-reject]');
+    if (!a && !r) return;
+    const U = ui();
+    if (a) {
+      U.openDialog(`<div class="dlg-body"><div class="dlg-head"><h2>Approve this payment?</h2><button class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
+        <p>This marks the order as paid and immediately delivers the voucher or activates the promotion. It can't be undone here.</p>
+        <div class="form-error" role="alert" tabindex="-1" hidden></div>
+        <div class="dlg-actions"><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="doApprove" autofocus>${icon('check')} Approve</button></div></div>`,
+      d => d.querySelector('#doApprove').addEventListener('click', async ev => {
+        U.busy(ev.currentTarget, true, 'Approving…');
+        try { await pay.approve(a.dataset.approve); U.closeDialog(); U.toast('Payment approved', { icon: 'check' }); U.rerender(); }
+        catch (err) { U.busy(ev.currentTarget, false); U.formError(d.querySelector('.dlg-body'), err.message); }
+      }));
+    } else {
+      U.openDialog(`<form class="dlg-body" id="rejForm" novalidate><div class="dlg-head"><h2>Reject this payment</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
+        <p class="small muted">The payer sees this reason and can upload a new receipt.</p>
+        <div class="chips">${['Amount does not match', 'Reference missing from the transfer', 'Receipt is unclear', 'No transfer received yet'].map(t => `<button type="button" class="chip" data-reason="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+        <div class="field"><label for="f-reason">Reason</label><textarea id="f-reason" rows="2" maxlength="300" required></textarea><span class="err" id="e-reason"></span></div>
+        <div class="form-error" role="alert" tabindex="-1" hidden></div>
+        <div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" type="submit">Reject payment</button></div></form>`,
+      d => {
+        d.querySelectorAll('[data-reason]').forEach(c => c.addEventListener('click', () => { $('#f-reason').value = c.dataset.reason; }));
+        d.querySelector('#rejForm').addEventListener('submit', async ev => {
+          ev.preventDefault();
+          const f = ev.target, reason = $('#f-reason').value.trim();
+          if (!U.fieldErr(f, 'reason', reason.length >= 3 ? '' : 'Write a short reason.')) return;
+          const btn = f.querySelector('button[type="submit"]'); U.busy(btn, true, 'Rejecting…');
+          try { await pay.reject(r.dataset.reject, reason); U.closeDialog(); U.toast('Payment rejected', { icon: 'check' }); U.rerender(); }
+          catch (err) { U.busy(btn, false); U.formError(f, err.message); }
+        });
+      });
+    }
+  });
+
+  // ------------------------------------------------------------------
+  // All orders: search by reference, filter by status
+  // ------------------------------------------------------------------
+  function orders(q, show, fail, tok) {
+    const status = q.get('status') || 'all', ref = q.get('ref') || '';
+    pay.search({ status, ref }).then(async list => {
+      const payers = await withPayers(list);
+      if (!ui().alive(tok)) return;
+      const U = ui();
+      show(`<form class="toolbar" id="ordSearch" role="search">
+          <label class="sr-only" for="f-ref">Payment reference</label><input id="f-ref" class="input" placeholder="Search reference, e.g. EXP-26-4F9K" value="${esc(ref)}">
+          <label class="sr-only" for="f-st">Status</label><select id="f-st" class="select">${['all', 'awaiting_payment', 'pending_verification', 'approved', 'rejected', 'cancelled'].map(s => `<option value="${s}" ${s === status ? 'selected' : ''}>${s === 'all' ? 'All statuses' : esc(U.ORDER_STATUS[s][0])}</option>`).join('')}</select>
+          <button class="btn btn-secondary btn-sm" type="submit">Search</button></form>
+        ${list.length ? `<div class="table-wrap card"><table class="table"><thead><tr><th scope="col">Reference</th><th scope="col">Type</th><th scope="col">Item</th><th scope="col">Payer</th><th scope="col" class="num">Amount</th><th scope="col">Status</th><th scope="col">Created</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
+          ${list.map(o => `<tr><td class="mono">${esc(o.payment_ref_code)}</td><td>${esc(TYPE[o.order_type])}</td><td>${esc(o.item_label)}<br><span class="small muted">${esc(o.merchant_name)}</span></td>
+            <td>${esc((payers[o.user_id] || {}).email || '')}</td><td class="num">${X.fmtRM(o.amount_rm)}</td><td>${U.statusChip(o.status)}</td><td class="small">${esc(fmtDT(o.created_at))}</td>
+            <td>${['pending_verification', 'awaiting_payment'].includes(o.status) ? `<button class="btn btn-secondary btn-sm" data-open-order="${o.id}">Review</button>` : ''}</td></tr>`).join('')}
+          </tbody></table></div>` : `<div class="card empty"><p>No orders match.</p></div>`}
+        <div id="orderPane" style="margin-top:18px"></div>`);
+      $('#ordSearch').addEventListener('submit', e => {
+        e.preventDefault();
+        const p = new URLSearchParams({ tab: 'orders' });
+        if ($('#f-ref').value.trim()) p.set('ref', $('#f-ref').value.trim());
+        if ($('#f-st').value !== 'all') p.set('status', $('#f-st').value);
+        U.go('#/admin?' + p);
+      });
+      $$('[data-open-order]').forEach(b => b.addEventListener('click', () => {
+        const o = list.find(x => x.id === b.dataset.openOrder);
+        renderOrderPane(o, payers[o.user_id]);
+        $('#orderPane').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }));
+    }).catch(fail);
+  }
+
+  // ------------------------------------------------------------------
+  // Merchants
+  // ------------------------------------------------------------------
+  function merchants(q, show, fail, tok) {
+    Promise.all([
+      B.select('merchants', { where: x => x.eq('is_demo', false).order('created_at', { ascending: false }) }),
+      B.select('merchant_private'),
+    ]).then(async ([list, priv]) => {
+      const owners = await withPayers(list.map(m => ({ user_id: m.owner_id })).filter(x => x.user_id));
+      if (!ui().alive(tok)) return;
+      const U = ui();
+      const P = Object.fromEntries(priv.map(p => [p.merchant_id, p]));
+      const MS = { pending: ['Pending review', 'st-pending'], approved: ['Approved', 'st-ok'], rejected: ['Rejected', 'st-bad'], suspended: ['Suspended', 'st-muted'] };
+      const pending = list.filter(m => m.status === 'pending');
+      const rest = list.filter(m => m.status !== 'pending');
+      const row = m => {
+        const p = P[m.id] || {}, o = owners[m.owner_id] || {};
+        const place = m.place_id && X.byId[m.place_id];
+        return `<article class="card order-row">
+          <div><h3 class="h4">${esc(m.name)}</h3>
+            <div class="small muted">${esc(X.CAT_LABEL[m.category] || m.category)} · ${esc(m.zone)}${place ? ` · directory: ${esc(place.name)}` : ''}</div>
+            <div class="small" style="margin-top:6px">Contact: ${esc(p.contact_name || '–')} · ${esc(p.contact_phone || '–')}${p.business_reg_no ? ` · SSM ${esc(p.business_reg_no)}` : ''}<br>Account: ${esc(o.email || '–')}</div>
+            ${m.description ? `<p class="small muted" style="margin-top:6px">${esc(m.description)}</p>` : ''}
+            ${p.review_note ? `<div class="small" style="margin-top:6px"><strong>Note:</strong> ${esc(p.review_note)}</div>` : ''}</div>
+          <div class="order-side">${U.statusChip(m.status, MS)}
+            ${m.status === 'pending' ? `<button class="btn btn-primary btn-sm" data-m-approve="${m.id}">Approve</button><button class="btn btn-secondary btn-sm" data-m-reject="${m.id}">Reject</button>` : ''}
+            ${m.status === 'approved' ? `<button class="btn btn-ghost btn-sm" data-m-status="${m.id}" data-to="suspended">Suspend</button>` : ''}
+            ${m.status === 'suspended' ? `<button class="btn btn-secondary btn-sm" data-m-status="${m.id}" data-to="approved">Reinstate</button>` : ''}
+          </div></article>`;
+      };
+      show(`<h2 class="h3">Applications (${pending.length})</h2>
+        <div class="stack" style="margin:10px 0 26px">${pending.length ? pending.map(row).join('') : '<p class="muted">No applications waiting.</p>'}</div>
+        <h2 class="h3">All merchants (${rest.length})</h2>
+        <div class="stack" style="margin-top:10px">${rest.map(row).join('') || '<p class="muted">None yet.</p>'}</div>
+        <p class="small muted" style="margin-top:14px">Seeded preview listings aren't shown here. Approving a store linked to a directory place hides that place's preview deals.</p>`);
+      const act = async (btn, fn, msg) => { U.busy(btn, true); try { await fn(); U.toast(msg, { icon: 'check' }); B.loadPublic().catch(() => {}); U.rerender(); } catch (err) { U.busy(btn, false); U.toast(err.message, { icon: 'info' }); } };
+      $$('[data-m-approve]').forEach(b => b.addEventListener('click', () => act(b, () => B.rpc('admin_review_merchant', { p_merchant_id: b.dataset.mApprove, p_approve: true, p_note: null }), 'Merchant approved')));
+      $$('[data-m-status]').forEach(b => b.addEventListener('click', () => act(b, () => B.rpc('admin_set_merchant_status', { p_merchant_id: b.dataset.mStatus, p_status: b.dataset.to }), 'Merchant updated')));
+      $$('[data-m-reject]').forEach(b => b.addEventListener('click', () => {
+        U.openDialog(`<form class="dlg-body" id="mRej" novalidate><div class="dlg-head"><h2>Reject application</h2><button type="button" class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
+          <div class="field"><label for="f-note">Reason shown to the applicant</label><textarea id="f-note" rows="3" maxlength="300"></textarea><span class="err" id="e-note"></span></div>
+          <div class="form-error" role="alert" tabindex="-1" hidden></div>
+          <div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" type="submit">Reject</button></div></form>`,
+        d => d.querySelector('#mRej').addEventListener('submit', async e => {
+          e.preventDefault();
+          const f = e.target, note = $('#f-note').value.trim();
+          if (!U.fieldErr(f, 'note', note.length >= 3 ? '' : 'Write a short reason.')) return;
+          const btn = f.querySelector('button[type="submit"]'); U.busy(btn, true);
+          try { await B.rpc('admin_review_merchant', { p_merchant_id: b.dataset.mReject, p_approve: false, p_note: note }); U.closeDialog(); U.toast('Application rejected', { icon: 'check' }); U.rerender(); }
+          catch (err) { U.busy(btn, false); U.formError(f, err.message); }
+        }));
+      }));
+    }).catch(fail);
+  }
+
+  // ------------------------------------------------------------------
+  // Revenue
+  // ------------------------------------------------------------------
+  function revenue(q, show, fail) {
+    B.rpc('admin_overview').then(o => {
+      const users = o.users || {};
+      show(`<div class="stat-row">
+          <div class="stat"><span>Approved revenue</span><strong>${X.fmtRM(o.revenue_total)}</strong><small>${X.fmtRM(o.revenue_this_month)} this month</small></div>
+          <div class="stat"><span>From student deals</span><strong>${X.fmtRM(o.revenue_deals)}</strong></div>
+          <div class="stat"><span>From promotions</span><strong>${X.fmtRM(o.revenue_promotions)}</strong></div>
+          <div class="stat"><span>Waiting for verification</span><strong>${o.pending_count}</strong><small>${X.fmtRM(o.pending_amount)} · ${o.awaiting_count} unpaid orders</small></div>
+        </div>
+        <div class="detail" style="margin-top:22px">
+          <section class="card pad"><h2 class="h3">Approved revenue by month</h2>
+            ${o.monthly.length ? `<div class="table-wrap"><table class="table"><thead><tr><th scope="col">Month</th><th scope="col" class="num">Student deals</th><th scope="col" class="num">Promotions</th><th scope="col" class="num">Total</th></tr></thead><tbody>
+              ${o.monthly.map(r => `<tr><td>${esc(new Date(r.month + '-01T00:00:00').toLocaleDateString('en-MY', { month: 'long', year: 'numeric' }))}</td><td class="num">${X.fmtRM(r.deals || 0)}</td><td class="num">${X.fmtRM(r.promotions || 0)}</td><td class="num"><strong>${X.fmtRM(Number(r.deals || 0) + Number(r.promotions || 0))}</strong></td></tr>`).join('')}
+              </tbody></table></div>` : '<p class="muted">No approved payments in the last 6 months.</p>'}
+          </section>
+          <aside class="card pad"><h2 class="h3">Platform</h2>
+            <dl class="info-list">
+              <div><dt>Students</dt><dd>${users.student || 0}</dd></div>
+              <div><dt>Merchants</dt><dd>${users.merchant || 0}</dd></div>
+              <div><dt>Admins</dt><dd>${users.admin || 0}</dd></div>
+              <div><dt>Merchant applications</dt><dd>${o.merchants_pending} waiting</dd></div>
+              <div><dt>Cashback owed to students</dt><dd>${X.fmtRM(o.cashback_liability)}</dd></div>
+            </dl>
+            <p class="small muted" style="margin-top:10px">Revenue counts approved QR transfers. Paid student vouchers include the merchant's share; settle payouts to stores outside Explora.</p>
+          </aside></div>`);
+    }).catch(fail);
+  }
+
+  // ------------------------------------------------------------------
+  // Payment settings: QR image, recipient name, instructions, ad rates
+  // ------------------------------------------------------------------
+  function settings(q, show, fail) {
+    B.loadSettings().then(s => {
+      const U = ui();
+      const qr = s.payment_qr_url || 'assets/payment-qr.png';
+      show(`<form class="card pad narrow-form" id="setForm" novalidate>
+        <div class="settings-qr">
+          <figure><img src="${esc(qr)}" alt="Current payment QR code" id="qrNow"><figcaption class="small muted">${s.payment_qr_url ? 'Uploaded image' : 'Using the default file web/assets/payment-qr.png'}</figcaption></figure>
+          <div>
+            <div class="field" style="margin-top:0"><label for="f-qr">Replace the QR image</label><input id="f-qr" type="file" accept="image/png,image/jpeg,image/webp"><span class="hint">PNG, JPG or WEBP, up to 5 MB. Students see it on every checkout.</span><span class="err" id="e-qr"></span></div>
+            ${s.payment_qr_url ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="f-reset"> Go back to the default file</label>` : ''}
+          </div>
+        </div>
+        <div class="field"><label for="f-rec">Recipient name shown at checkout</label><input id="f-rec" maxlength="80" value="${esc(s.recipient_name || '')}" placeholder="Name the payer's banking app will show"></div>
+        <div class="field"><label for="f-ins">Payment instructions</label><textarea id="f-ins" rows="3" maxlength="600">${esc(s.payment_instructions || '')}</textarea></div>
+        <div class="grid-2">
+          <div class="field"><label for="f-r1">Featured banner (RM per day)</label><input id="f-r1" type="number" min="0" step="0.5" value="${esc(s.featured_banner_rate_rm)}"></div>
+          <div class="field"><label for="f-r2">Sponsored card (RM per day)</label><input id="f-r2" type="number" min="0" step="0.5" value="${esc(s.sponsored_card_rate_rm)}"></div>
+        </div>
+        <div class="form-error" role="alert" tabindex="-1" hidden></div>
+        <button class="btn btn-primary" style="margin-top:16px" type="submit">Save settings</button>
+        <p class="small muted" style="margin-top:10px">Last updated ${esc(fmtDT(s.updated_at))}.</p>
+      </form>`);
+      const f = $('#setForm');
+      f.addEventListener('submit', async e => {
+        e.preventDefault();
+        const file = $('#f-qr').files[0];
+        if (!U.fieldErr(f, 'qr', file ? B.checkFile(file, false) : '')) return;
+        const btn = f.querySelector('button[type="submit"]'); U.busy(btn, true, 'Saving…');
+        try {
+          let url = s.payment_qr_url;
+          if ($('#f-reset') && $('#f-reset').checked) url = null;
+          if (file) {
+            const path = `settings/payment-qr-${Date.now()}.${B.extFor(file)}`;
+            await B.upload('public-assets', path, file);
+            url = B.publicUrl('public-assets', path);
+          }
+          await B.rpc('admin_update_settings', {
+            p_qr_url: url, p_recipient: $('#f-rec').value, p_instructions: $('#f-ins').value,
+            p_banner_rate: Number($('#f-r1').value), p_card_rate: Number($('#f-r2').value),
+          });
+          U.toast('Payment settings saved', { icon: 'check' });
+          U.rerender();
+        } catch (err) { U.busy(btn, false); U.formError(f, err.message); }
+      });
+    }).catch(fail);
+  }
+
+  // ------------------------------------------------------------------
+  // Users: find by email, change role
+  // ------------------------------------------------------------------
+  function users(q, show, fail) {
+    const term = q.get('q') || '';
+    B.select('profiles', { cols: 'id,email,full_name,role,student_verified,coin_balance,cashback_credit_rm,created_at', where: x => (term ? x.ilike('email', `%${term}%`) : x).order('created_at', { ascending: false }).limit(50) })
+      .then(list => {
+        const U = ui();
+        const me = X.store.user();
+        show(`<form class="toolbar" id="uSearch" role="search"><label class="sr-only" for="f-q">Email</label><input id="f-q" class="input" placeholder="Search by email" value="${esc(term)}"><button class="btn btn-secondary btn-sm" type="submit">Search</button></form>
+          <div class="table-wrap card"><table class="table"><thead><tr><th scope="col">User</th><th scope="col">Joined</th><th scope="col" class="num">Coins</th><th scope="col" class="num">Cashback</th><th scope="col">Role</th></tr></thead><tbody>
+          ${list.map(p => `<tr><td>${esc(p.full_name || '–')}${p.student_verified ? ` <span class="badge badge-ok">${icon('check', 'icon-sm')}verified</span>` : ''}<br><span class="small muted">${esc(p.email)}</span></td>
+            <td class="small">${esc(X.fmtDate(p.created_at))}</td><td class="num">${p.coin_balance}</td><td class="num">${X.fmtRM(p.cashback_credit_rm)}</td>
+            <td>${p.id === me.id ? '<span class="small muted">admin (you)</span>' : `<label class="sr-only" for="role-${p.id}">Role for ${esc(p.email)}</label><select class="select select-sm" id="role-${p.id}" data-role-for="${p.id}">${['student', 'merchant', 'admin'].map(r => `<option ${p.role === r ? 'selected' : ''}>${r}</option>`).join('')}</select>`}</td></tr>`).join('')}
+          </tbody></table></div>
+          <p class="small muted" style="margin-top:10px">Merchant dashboards also need an approved merchant application (Merchants tab).</p>`);
+        $('#uSearch').addEventListener('submit', e => { e.preventDefault(); U.go('#/admin?tab=users' + ($('#f-q').value.trim() ? '&q=' + encodeURIComponent($('#f-q').value.trim()) : '')); });
+        $$('[data-role-for]').forEach(sel => sel.addEventListener('change', async () => {
+          const prev = list.find(p => p.id === sel.dataset.roleFor).role;
+          if (!confirm(`Change this user's role to ${sel.value}?`)) { sel.value = prev; return; }
+          try { await B.rpc('admin_set_role', { p_user_id: sel.dataset.roleFor, p_role: sel.value }); U.toast('Role updated', { icon: 'check' }); list.find(p => p.id === sel.dataset.roleFor).role = sel.value; }
+          catch (err) { sel.value = prev; U.toast(err.message, { icon: 'info' }); }
+        }));
+      }).catch(fail);
+  }
+})();
