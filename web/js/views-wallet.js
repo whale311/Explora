@@ -1,4 +1,4 @@
-/* Student views: checkout (QR transfer + receipt), wallet, passport/quests, companion. */
+/* Student views: checkout (QR transfer + receipt) and wallet. Passport and companion are in views-rewards.js. */
 (function () {
   'use strict';
   const X = window.X;
@@ -232,8 +232,8 @@
             : '<p class="muted">No activity yet.</p>'}
         </div>
         <aside class="card pad"><h2 class="h3">How it works</h2>
-          <p class="small">Earn <strong>coins</strong> when a paid voucher is approved and when you finish quests. Spend them on outfits for your companion.</p>
-          <p class="small" style="margin-top:8px"><strong>Cashback</strong> is credited when a store redeems a cashback voucher. It is recorded in your Explora wallet; the team will announce how it can be used.</p>
+          <p class="small">Earn <strong>coins</strong> from paid vouchers, check-ins at stores, quests and Passport rewards. Spend them on cosmetics for your companion.</p>
+          <p class="small" style="margin-top:8px"><strong>Cashback</strong> is credited when a store redeems a cashback voucher or gives you a check-in with cashback. It is recorded in your Explora wallet; the team will announce how it can be used.</p>
           <a class="btn btn-secondary btn-sm" style="margin-top:12px" href="#/companion">${icon('sparkle')} Visit your companion</a>
         </aside></div>`;
     }
@@ -249,7 +249,7 @@
       </div>
       ${body}</div>`;
   }
-  const TXN_LABEL = { welcome_bonus: 'Welcome bonus', purchase_bonus: 'Voucher coins', quest_reward: 'Quest reward', companion_purchase: 'Companion shop', cashback: 'Cashback' };
+  const TXN_LABEL = { welcome_bonus: 'Welcome bonus', purchase_bonus: 'Voucher coins', quest_reward: 'Quest reward', companion_purchase: 'Companion shop', cashback: 'Cashback', checkin_bonus: 'Check-in', passport_reward: 'Passport reward' };
 
   function voucherCard(v) {
     const U = ui();
@@ -293,141 +293,4 @@
     </div>`);
   });
 
-  // ==================================================================
-  // PASSPORT: rewards hub with quests
-  // ==================================================================
-  R.passport = () => {
-    const U = ui();
-    U.title('Passport');
-    U.setRefresh(() => U.rerender());
-    const u = X.store.user();
-    const SITE = window.EXPLORA_SITE;
-    const links = `<div class="link-cards">
-        <a class="card link-card" href="#/saved"><span class="tip-icon">${icon('heart')}</span><span><strong>Saved Places</strong><span class="small muted">${X.store.savedIds().length} saved</span></span></a>
-        <a class="card link-card" href="#/wallet"><span class="tip-icon">${icon('wallet')}</span><span><strong>My Vouchers</strong><span class="small muted">${u ? 'Vouchers, orders and rewards' : 'Sign in to view'}</span></span></a>
-        <a class="card link-card" href="#/companion"><span class="tip-icon">${icon('sparkle')}</span><span><strong>Companion</strong><span class="small muted">${u ? `${esc(u.petName)} · ${u.coins} coins` : 'Dress up your pixel pet'}</span></span></a>
-      </div>`;
-    const stamps = `<section class="section"><div class="section-head"><div><h2>Passport stamps</h2><p>Check in at places to collect these. Coming in a later version.</p></div></div>
-        <div class="stamps">${SITE.passport.upcoming.map(s => `<div class="stamp">${icon('stamp')}<br>${esc(s)}</div>`).join('')}</div></section>`;
-    const head = `<div class="page-head"><div><span class="eyebrow">Rewards</span><h1>Explora Passport</h1><p>Your saved places, vouchers, quests and companion in one place.</p></div></div>`;
-    if (!u || !B.configured) {
-      U.main.innerHTML = `<div class="container">${head}${links}
-        <section class="section"><div class="section-head"><div><h2>Quests</h2><p>Earn coins for buying, redeeming and saving.</p></div></div>
-        ${U.signInPrompt('Sign in to track quests', 'Quests and coins belong to your account.', '/passport')}</section>${stamps}</div>`;
-      return;
-    }
-    U.main.innerHTML = `<div class="container">${head}${links}<section class="section" id="questSec">${U.loadingHTML('Loading quests…')}</section>${stamps}</div>`;
-    const tok = U.token();
-    Promise.all([
-      B.select('quests', { where: x => x.order('sort') }),
-      B.select('user_quest_progress', { where: x => x.eq('user_id', u.id) }),
-    ]).then(([quests, prog]) => {
-      if (!U.alive(tok)) return;
-      const P = Object.fromEntries(prog.map(r => [r.quest_id, r]));
-      $('#questSec').innerHTML = `<div class="section-head"><div><h2>Quests</h2><p>Finish a quest, then claim its coins.</p></div><span class="badge badge-coin" style="font-size:15px">${u.coins} coins</span></div>
-        <div class="quests">${quests.map(q => {
-          const r = P[q.id] || { progress: 0 };
-          const done = !!r.completed_at, claimed = !!r.claimed_at;
-          const pct = Math.round((Math.min(r.progress, q.target) / q.target) * 100);
-          return `<div class="card quest ${claimed ? 'claimed' : ''}">
-            <div class="quest-top"><strong>${esc(q.title)}</strong><span class="badge badge-coin">+${q.reward_coins}</span></div>
-            <p class="small muted">${esc(q.description)}</p>
-            <div class="bar" role="progressbar" aria-label="${esc(q.title)} progress" aria-valuemin="0" aria-valuemax="${q.target}" aria-valuenow="${Math.min(r.progress, q.target)}"><span style="width:${pct}%"></span></div>
-            <div class="quest-foot"><span class="small">${Math.min(r.progress, q.target)} / ${q.target}</span>
-              ${claimed ? `<span class="small muted">${icon('check', 'icon-sm')} Claimed</span>` : done ? `<button class="btn btn-primary btn-sm" data-claim-quest="${esc(q.id)}">Claim ${q.reward_coins} coins</button>` : ''}</div>
-          </div>`;
-        }).join('')}</div>`;
-    }).catch(e => { if (U.alive(tok)) $('#questSec').innerHTML = U.errorHTML(e.message); });
-  };
-  document.addEventListener('click', async e => {
-    const b = e.target.closest('[data-claim-quest]');
-    if (!b) return;
-    const U = ui();
-    U.busy(b, true, 'Claiming…');
-    try {
-      const r = await B.rpc('claim_quest_reward', { p_quest: b.dataset.claimQuest });
-      await B.refreshProfile();
-      U.toast(`+${r.coins} coins`, { icon: 'sparkle' });
-      U.rerender();
-    } catch (err) { U.busy(b, false); U.toast(err.message, { icon: 'info' }); }
-  });
-
-  // ==================================================================
-  // COMPANION
-  // ==================================================================
-  const SLOTS = [['hat', 'Hats'], ['glasses', 'Glasses'], ['outfit', 'Outfits']];
-  R.companion = (seg, q) => {
-    const slot = SLOTS.some(s => s[0] === q.get('slot')) ? q.get('slot') : 'hat';
-    page('Companion', '/companion', async () => {
-      const [items, inv] = await Promise.all([
-        B.select('companion_items', { where: x => x.eq('is_active', true).order('sort') }),
-        B.select('user_inventory', { where: x => x.eq('user_id', B.session.user.id) }),
-        B.refreshProfile(),
-      ]);
-      return { items, inv };
-    }, d => renderCompanion(slot, d));
-  };
-  function renderCompanion(slot, { items, inv }) {
-    const U = ui();
-    const u = X.store.user();
-    const owned = Object.fromEntries(inv.map(r => [r.item_id, r]));
-    const equipped = {};
-    items.forEach(it => { if (owned[it.id] && owned[it.id].equipped) equipped[it.slot] = it.id; });
-    U.main.innerHTML = `<div class="container">
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="#/passport">Passport</a>${icon('right', 'icon-sm')}<span aria-current="page">Companion</span></nav>
-      <div class="companion">
-        <section class="card pad pet-stage">
-          ${X.pixel.pet(u.species, equipped, u.petName)}
-          <form id="petForm" class="pet-form" novalidate>
-            <div class="field"><label for="f-pet">Name</label><input id="f-pet" value="${esc(u.petName)}" maxlength="20" required><span class="err" id="e-pet"></span></div>
-            <fieldset><legend class="small" style="font-weight:700">Companion</legend>
-              <div class="segmented">${['cat', 'dog'].map(s => `<button type="button" data-species="${s}" aria-pressed="${u.species === s}">${s === 'cat' ? 'Cat' : 'Dog'}</button>`).join('')}</div></fieldset>
-            <div class="form-error" role="alert" tabindex="-1" hidden></div>
-            <button class="btn btn-secondary btn-sm" type="submit">Save</button>
-          </form>
-        </section>
-        <section>
-          <div class="section-head" style="margin-top:0"><div><h1 style="font-size:28px">Closet</h1><p>Spend coins on outfits. Coins come from vouchers and quests.</p></div><span class="badge badge-coin" style="font-size:15px">${u.coins} coins</span></div>
-          <div class="segmented tabs" role="group" aria-label="Item type" style="margin-bottom:16px">
-            ${SLOTS.map(([k, l]) => `<a href="#/companion?slot=${k}" ${slot === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}
-          </div>
-          <div class="shop">${items.filter(it => it.slot === slot).map(it => {
-            const own = owned[it.id], on = own && own.equipped;
-            return `<div class="card shop-item ${on ? 'on' : ''}">
-              <div class="shop-art">${X.pixel.itemArt(it.slot, it.id)}</div>
-              <strong>${esc(it.name)}</strong>
-              ${own ? `<button class="btn ${on ? 'btn-secondary' : 'btn-primary'} btn-sm" data-equip="${esc(it.id)}" data-on="${on ? 0 : 1}">${on ? 'Take off' : 'Wear'}</button>`
-                : `<button class="btn btn-primary btn-sm" data-buy-item="${esc(it.id)}" ${u.coins < it.price_coins ? 'aria-describedby="need-' + esc(it.id) + '"' : ''}>${it.price_coins} coins</button>
-                   ${u.coins < it.price_coins ? `<span class="small muted" id="need-${esc(it.id)}">Need ${it.price_coins - u.coins} more</span>` : ''}`}
-            </div>`;
-          }).join('')}</div>
-        </section>
-      </div></div>`;
-    let species = u.species;
-    $$('[data-species]').forEach(b => b.addEventListener('click', () => {
-      species = b.dataset.species;
-      $$('[data-species]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    }));
-    $('#petForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      const f = e.target, name = $('#f-pet').value.trim();
-      if (!U.fieldErr(f, 'pet', name ? '' : 'Give your companion a name.')) return;
-      const btn = f.querySelector('button[type="submit"]'); U.busy(btn, true, 'Saving…');
-      try { await B.updateProfile({ companion_name: name, companion_species: species }); U.toast('Saved', { icon: 'check' }); U.rerender(); }
-      catch (err) { U.busy(btn, false); U.formError(f, err.message); }
-    });
-  }
-  document.addEventListener('click', async e => {
-    const buy = e.target.closest('[data-buy-item]');
-    const eq = e.target.closest('[data-equip]');
-    if (!buy && !eq) return;
-    const U = ui();
-    const b = buy || eq;
-    U.busy(b, true, buy ? 'Buying…' : '');
-    try {
-      if (buy) { await B.rpc('purchase_companion_item', { p_item: buy.dataset.buyItem }); await B.refreshProfile(); U.toast('Bought and equipped', { icon: 'sparkle' }); }
-      else await B.rpc('equip_companion_item', { p_item: eq.dataset.equip, p_equip: eq.dataset.on === '1' });
-      U.rerender();
-    } catch (err) { U.busy(b, false); U.toast(err.message, { icon: 'info' }); }
-  });
 })();

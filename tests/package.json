@@ -5,8 +5,10 @@
   "description": "Security and end-to-end tests for Explora, run against a local Postgres (PGlite) stand-in for Supabase.",
   "scripts": {
     "test:db": "node sql.test.mjs",
+    "test:features": "node features.test.mjs",
     "server": "node mock-supabase.mjs",
-    "test:e2e": "node e2e.mjs"
+    "test:e2e": "node e2e.mjs",
+    "test:e2e-features": "node e2e-features.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3"

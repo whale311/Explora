@@ -39,7 +39,7 @@ async function signIn(email, pw, hash = '#/') {
   await go('#/signin?next=' + encodeURIComponent(hash.slice(1)));
   await fill('#f-email', email); await fill('#f-pw', pw);
   await submit('#authForm');
-  return waitFor(`X.store.user() && X.store.user().email === ${js(email)}`);
+  return waitFor(`X.backend.profile && X.backend.profile.email === ${js(email)} && location.hash === ${js(hash.startsWith("#") ? hash : "#" + hash)}`);
 }
 const signOut = async () => { await c.eval(`await X.backend.signOut(); return true`); await c.sleep(400); };
 
@@ -68,7 +68,7 @@ await signOut();
 // ---------------- admin approves merchant ----------------
 check('admin: sign in', await signIn('admin@explora.test', 'adminpass1'));
 await go('#/admin?tab=merchants', 1500);
-check('admin: sees application with private contact', (await text('#aBody')).includes('+60123456789'));
+check('admin: sees application with private contact', await waitFor(`(document.querySelector('#aBody')?.textContent || '').includes('+60123456789')`));
 await click('[data-m-approve]');
 check('admin: merchant approved', await waitFor(`document.querySelector('#aBody')?.textContent.includes('Approved')`));
 await signOut();

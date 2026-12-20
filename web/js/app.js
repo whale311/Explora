@@ -131,7 +131,7 @@
       case 'explore': filtersFromQuery(query); view = viewExplore; break;
       case 'eat': X.F = { ...X.defaultFilters(), cat: 'eat' }; return go('#/explore?cat=eat');
       case 'things': X.F = { ...X.defaultFilters(), cat: 'things' }; return go('#/explore?cat=things');
-      case 'map': filtersFromQuery(query); view = () => viewMap(query.get('focus')); break;
+      case 'map': filtersFromQuery(query); view = () => { viewMap(query.get('focus')); if (query.get('pin')) { syncUrl('/map'); requestAnimationFrame(() => startAddPin()); } }; break;
       case 'place': view = () => viewPlace(+seg[1]); break;
       case 'deals': view = () => viewDeals(query.get('type') || 'all'); break;
       case 'deal': view = () => viewDeal(seg[1]); break;
@@ -171,18 +171,20 @@
     const s = navState();
     $$('[data-nav]').forEach(a => { if (s[a.dataset.nav]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const p = current.path;
-    const tab = p === '/map' ? 'map' : (p.startsWith('/deal') || p.startsWith('/checkout') ? 'deals' : (['/passport', '/saved', '/wallet', '/companion', '/account'].some(x => p.startsWith(x)) ? 'passport' : 'explore'));
+    const tab = p === '/map' ? 'map' : p === '/scan' ? 'scan' : (p.startsWith('/deal') || p.startsWith('/checkout') ? 'deals' : (['/passport', '/saved', '/wallet', '/companion', '/account', '/friends', '/chats', '/chat/'].some(x => p.startsWith(x)) ? 'passport' : 'explore'));
     $$('.bottom-nav a').forEach(a => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
 
     const u = store.user();
     const n = store.savedIds().length;
     $('#savedCount').hidden = !n;
     $('#savedCount').textContent = n;
+    const cb = $('#chatBtn');
+    if (cb) cb.hidden = !(u && X.backend.configured);
     $('#accountSlot').innerHTML = u
       ? `<div class="account">
-          <button class="avatar" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-label="Account menu for ${esc(u.name)}">${esc(u.name.trim()[0] || '?').toUpperCase()}</button>
+          <button class="avatar avatar-pet" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-label="Account menu for ${esc(u.name)}">${X.pixel ? X.pixel.face(u.species, u.equipped) : esc(u.name.trim()[0] || '?').toUpperCase()}</button>
           <div class="menu" id="acctMenu" hidden>
-            <div class="menu-head"><strong>${esc(u.name)}</strong><span class="small muted">${esc(u.email)}</span>
+            <div class="menu-head"><strong>${esc(u.name)}</strong><span class="small muted">${u.username ? '@' + esc(u.username) + ' · ' : ''}${esc(u.email)}</span>
               <div class="chips" style="margin-top:6px;gap:6px">${roleBadges(u)}<span class="badge badge-coin">${u.coins} coins</span></div></div>
             ${accountLinks(u)}
             <button data-action="signout">${icon('logout')} Sign out</button>
@@ -202,7 +204,12 @@
     const B = X.backend;
     return `<a href="#/wallet">${icon('wallet')} Wallet</a>
       <a href="#/saved">${icon('heart')} Saved Places</a>
-      <a href="#/passport">${icon('passport')} Passport &amp; companion</a>
+      <a href="#/scan">${icon('scan')} Scan to check in</a>
+      <a href="#/passport">${icon('passport')} Passport &amp; quests</a>
+      <a href="#/spin">${icon('wheel')} Spin the wheel</a>
+      <a href="#/companion">${icon('sparkle')} Companion closet</a>
+      <a href="#/friends">${icon('users')} Friends</a>
+      <a href="#/chats">${icon('chat')} Chats</a>
       <a href="#/merchant">${icon('bag')} ${B.merchant ? 'Merchant dashboard' : 'For merchants'}</a>
       ${u.role === 'admin' ? `<a href="#/admin">${icon('shield')} Admin</a>` : ''}
       <a href="#/account">${icon('user')} Account</a>`;
@@ -227,6 +234,7 @@
         <a href="#/deals"${cur('deals')}>${icon('tag')} Student Deals</a>
         <hr>
         <a href="#/map">${icon('map')} Map</a>
+        ${u ? '' : `<a href="#/scan">${icon('scan')} Scan to check in</a><a href="#/spin">${icon('wheel')} Spin the wheel</a>`}
         ${u ? accountLinks(u) : `<a href="#/saved">${icon('heart')} Saved Places</a><a href="#/wallet">${icon('wallet')} Wallet</a><a href="#/passport">${icon('passport')} Passport</a><a href="#/merchant">${icon('bag')} For merchants</a>`}
         <hr>
         ${u ? `<p class="small muted" style="padding:0 12px">Signed in as <strong>${esc(u.name)}</strong></p>
@@ -293,7 +301,11 @@
     else if (act === 'buy') startBuy(a.dataset.deal);
     else if (act === 'retry') rerender();
     else if (act === 'copy') copyCode(a.dataset.code);
-    else if (act === 'spin') openSpin();
+    else if (act === 'spin') go('#/spin?from=results');
+    else if (act === 'add-pin') startAddPin();
+    else if (act === 'my-pins') X.pinsUI.list();
+    else if (act === 'cancel-pin') stopAddPin();
+    else if (act === 'drop-centre') { if (mapCtl) mapCtl.dropAtCentre(); }
     else if (act === 'filters') openFilterSheet();
     else if (act === 'sync') startSync();
   });
@@ -486,6 +498,15 @@
 
       ${catChips('home-chips')}
 
+      <nav class="quick-actions" aria-label="Quick actions">
+        <a class="qa qa-scan" href="#/scan"><span class="qa-icon">${icon('scan')}</span><span><strong>Scan to check in</strong><small>Stamp, coins and cashback at partner stores</small></span></a>
+        <a class="qa qa-spin" href="#/spin"><span class="qa-icon">${icon('wheel')}</span><span><strong>Spin the wheel</strong><small>Can't decide? Let Explora pick</small></span></a>
+        <a class="qa qa-pass" href="#/passport"><span class="qa-icon">${icon('passport')}</span><span><strong>Passport &amp; quests</strong><small>Collect stamps, finish weekly quests</small></span></a>
+        <a class="qa qa-pin" href="#/map?pin=1"><span class="qa-icon">${icon('pin')}</span><span><strong>Add your own map pin</strong><small>Mark study spots and meet-up points</small></span></a>
+      </nav>
+
+      <div id="homeStrip"></div>
+
       <section class="section" aria-labelledby="recsTitle">
         <div class="section-head">
           <div><h2 id="recsTitle">Your recommendations</h2><p id="recsSub"></p></div>
@@ -529,6 +550,7 @@
     </div>`;
     refreshResults = renderHomeResults;
     renderHomeResults();
+    if (X.rewards) X.rewards.homeStrip($('#homeStrip'));
     startHero();
     if (slides[heroIdx] && slides[heroIdx].promoId) X.backend.trackPromo(slides[heroIdx].promoId, 'impression');
   }
@@ -657,7 +679,7 @@
               <a href="#/explore" aria-current="page">${icon('grid', 'icon-sm')} List</a>
               <a href="#/map?${filtersToQuery()}" id="toMap">${icon('map', 'icon-sm')} Map</a>
             </div>
-            <button class="btn btn-ghost btn-sm" data-action="spin" title="Pick a random place from these results">${icon('shuffle')} Spin</button>
+            <button class="btn btn-secondary btn-sm" data-action="spin" title="Pick a random place from these results">${icon('wheel')} Spin the wheel</button>
           </div>
           <div id="exPills"></div>
           <div id="exGrid"></div>
@@ -704,39 +726,6 @@
     dlg.querySelector('[data-close]').focus();
   }
 
-  // Spin the wheel (extra feature): pick a random place from current results
-  function openSpin() {
-    const pool = (current.path === '/explore' || current.path === '/map' ? X.results() : X.results());
-    if (!pool.length) { toast('No places in the current results to pick from.', { icon: 'info' }); return; }
-    openDialog(`<div class="dlg-body">
-      <div class="dlg-head"><h2>Can't decide? Spin!</h2><button class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
-      <p class="muted">Picks one place at random from your ${pool.length} current result${pool.length === 1 ? '' : 's'}.</p>
-      <div class="spin-window" id="spinWin" aria-live="polite">Ready?</div>
-      <div id="spinResult"></div>
-      <div class="dlg-actions"><button class="btn btn-primary" id="spinGo" autofocus>${icon('shuffle')} Spin</button></div>
-    </div>`, d => {
-      d.querySelector('#spinGo').addEventListener('click', () => {
-        const win = d.querySelector('#spinWin');
-        const pick = pool[Math.floor(Math.random() * pool.length)];
-        const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        let i = 0, delay = 50;
-        win.classList.remove('landed');
-        d.querySelector('#spinResult').innerHTML = '';
-        const tick = () => {
-          if (reduce || delay > 260) {
-            win.textContent = pick.name; win.classList.add('landed');
-            d.querySelector('#spinResult').innerHTML = card(pick);
-            return;
-          }
-          win.textContent = pool[i++ % pool.length].name;
-          delay *= 1.12;
-          setTimeout(tick, delay);
-        };
-        tick();
-      });
-    });
-  }
-
   // ==================================================================
   // MAP
   // ==================================================================
@@ -758,8 +747,14 @@
           <button class="chip" data-f="deals" data-quickmap aria-pressed="${X.F.deals}">${icon('tag')}Deals only</button>
           <button class="chip" data-action="filters">${icon('filter')}Filters <span id="fcount"></span></button>
         </div>
+        <div class="chips pin-tools" style="flex-wrap:nowrap">
+          <button class="chip chip-accent" data-action="add-pin">${icon('plus')}Add pin</button>
+          <button class="chip" data-action="my-pins">${icon('pin')}My pins <span id="pinCount"></span></button>
+          <a class="chip" href="#/spin?from=results">${icon('wheel')}Spin</a>
+        </div>
       </div>
       <div id="mapPills" style="margin-top:12px"></div>
+      <div class="pin-banner" id="pinBanner" role="status" hidden></div>
       <div class="map-page">
         <div class="map-wrap" id="mapWrap"></div>
         <aside class="map-side" aria-label="Map results">
@@ -773,8 +768,17 @@
     mapSelected = null;
     mapCtl = X.createMap($('#mapWrap'), {
       getPlaces: () => X.results(),
+      getPins: () => X.pins.items,
       onSelect: key => { mapSelected = key; renderPreview(key); renderMapList(); },
     });
+    X.pinsUI.host = {
+      render: () => { if (!mapCtl) return; mapCtl.render(); pinCount(); if (mapSelected && mapSelected[0] === 'u') renderPreview(mapSelected); },
+      focus: pin => { if (!mapCtl || !pin) return; mapSelected = 'u' + pin.id; mapCtl.focusPoint(pin.lat, pin.lng, mapSelected); renderPreview(mapSelected); renderMapList(); },
+      clearPreview: () => { $('#mapPreview').innerHTML = ''; mapSelected = null; if (mapCtl) mapCtl.clear(); },
+      place: (cb, text) => startAddPin(cb, text),
+    };
+    const seq = X.ui.token();
+    X.pins.load().then(() => { if (X.ui.alive(seq) && mapCtl) { mapCtl.render(); pinCount(); } }, () => {});
     refreshResults = () => { if (current.path !== '/map') return; mapCtl.render(); renderMapList(); renderMapChrome(); };
     renderMapList();
     renderMapChrome();
@@ -789,6 +793,27 @@
     const q = e.target.closest('[data-quickmap]');
     if (q) { e.stopImmediatePropagation(); X.F[q.dataset.f] = !X.F[q.dataset.f]; afterFilterChange(q); }
   }, true);
+  function pinCount() { const c = $('#pinCount'); if (c) c.textContent = X.pins.items.length ? `(${X.pins.items.length})` : ''; }
+  function startAddPin(cb, text) {
+    if (!mapCtl) return;
+    const done = cb || (pos => X.pinsUI.form({ lat: pos.lat, lng: pos.lng }, saved => { X.pinsUI.host.render(); X.pinsUI.host.focus(saved); }));
+    const b = $('#pinBanner');
+    b.hidden = false;
+    b.innerHTML = `${icon('pin')}<span>${esc(text || 'Tap the map where you want your pin.')}</span>
+      <button class="btn btn-secondary btn-sm" data-action="drop-centre">Use map centre</button>
+      <button class="btn btn-ghost btn-sm" data-action="cancel-pin">Cancel</button>`;
+    mapCtl.setAddMode(pos => {
+      stopAddPin();
+      const MB = { lat: [2.9, 3.25], lng: [101.45, 101.75] };
+      if (pos.lat < MB.lat[0] || pos.lat > MB.lat[1] || pos.lng < MB.lng[0] || pos.lng > MB.lng[1]) { toast('Pins have to be around Sunway.', { icon: 'info' }); return; }
+      done(pos);
+    });
+    $('#mapWrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  function stopAddPin() {
+    const b = $('#pinBanner'); if (b) { b.hidden = true; b.innerHTML = ''; }
+    if (mapCtl) mapCtl.setAddMode(null);
+  }
   function renderMapChrome() {
     $$('.map-toolbar [data-f="cat"]').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.v === X.F.cat)));
     $$('[data-quickmap]').forEach(c => c.setAttribute('aria-pressed', String(X.F[c.dataset.f])));
@@ -842,6 +867,9 @@
       html = `<div class="preview-top" style="grid-template-columns:1fr auto"><div><h3 style="font-size:16px">${esc(area)}</h3>
           <div class="small muted">${list.length} matching places · about ${list[0] ? list[0].walk : '?'} min walk. Shops are pinned at the mall entrance.</div></div>${close}</div>
         <div class="cluster">${list.map(p => `<button class="chip ${store.isSaved(p.id) ? 'on' : ''}" data-pick="${p.id}">${store.isSaved(p.id) ? icon('heart', 'fill') : ''}${esc(p.name)}${p.offers.length ? ' · ' + esc(p.offers[0].badge) : ''}</button>`).join('')}</div>`;
+    } else if (key[0] === 'u') {
+      html = X.pinsUI.preview(key.slice(1));
+      if (!html) return void (box.innerHTML = '');
     } else if (key === 'monash') {
       html = `<div class="preview-top" style="grid-template-columns:1fr auto"><div><h3 style="font-size:16px">Monash University Malaysia</h3>
         <div class="small muted">Jalan Lagoon Selatan, Bandar Sunway. All walking times in Explora are measured from here.</div></div>${close}</div>`;
@@ -887,6 +915,7 @@
             ${saveBtn(p, 'btn btn-secondary save-toggle').replace(`${icon('heart')}</button>`, `${icon('heart')} ${saved ? 'Saved' : 'Save'}</button>`)}
             <a class="btn btn-primary" href="${p.mapsUrl}" target="_blank" rel="noopener">${icon('route')} Directions</a>
             <a class="btn btn-ghost" href="#/map?focus=${p.id}">${icon('map')} View on map</a>
+            ${store.user() && X.backend.configured ? `<button class="btn btn-ghost" data-share-place="${p.id}">${icon('send')} Send to a friend</button>` : ''}
           </div>
 
           <div class="block"><h2>About</h2><div class="prose"><p>${esc(desc)}</p></div></div>
@@ -1190,11 +1219,41 @@
     if (input) input.setAttribute('aria-invalid', String(!!msg));
     return !msg;
   }
-  function formError(form, msg) {
+  function formError(form, msg, html) {
     const box = form.querySelector('.form-error');
     box.hidden = !msg; box.textContent = msg || '';
+    if (msg && html) box.insertAdjacentHTML('beforeend', ' ' + html);
     if (msg) box.focus && box.focus();
   }
+
+  // Show / hide password: every password box on the site gets an eye button.
+  function addPwToggles(root) {
+    $$('input[type="password"]:not([data-pw-ready])', root).forEach(inp => {
+      inp.dataset.pwReady = '1';
+      const wrap = document.createElement('div');
+      wrap.className = 'pw-wrap';
+      inp.parentNode.insertBefore(wrap, inp);
+      wrap.appendChild(inp);
+      wrap.insertAdjacentHTML('beforeend', `<button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" aria-controls="${esc(inp.id)}">${icon('eye')}</button>`);
+    });
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest('.pw-toggle');
+    if (!b) return;
+    const inp = b.parentNode.querySelector('input');
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    b.setAttribute('aria-pressed', String(show));
+    b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    b.innerHTML = icon(show ? 'eyeOff' : 'eye');
+    inp.focus({ preventScroll: true });
+    const n = inp.value.length; try { inp.setSelectionRange(n, n); } catch { /* not a text box */ }
+  });
+  // hide the password again when the form is sent, so browsers don't save it as plain text history
+  document.addEventListener('submit', e => {
+    $$('.pw-toggle[aria-pressed="true"]', e.target).forEach(b => b.click());
+  }, true);
+  new MutationObserver(() => addPwToggles(document)).observe(document.body, { childList: true, subtree: true });
   function viewAuth(mode, query) {
     const next = query.get('next') || '/';
     const reason = query.get('reason');
@@ -1264,7 +1323,11 @@
               <div class="empty-icon" style="margin:0 auto">${icon('check')}</div>
               <h1 style="margin-top:12px">Check your inbox</h1>
               <p class="muted" style="margin-top:8px">We sent a confirmation link to <strong>${esc(email)}</strong>. Open it on this device to finish creating your account, then sign in.</p>
-              <a class="btn btn-secondary" style="margin-top:18px" href="#/signin?next=${encodeURIComponent(next)}">Go to sign in</a></div></div>`;
+              <p class="small muted" style="margin-top:8px">Nothing after a few minutes? Check your spam or promotions folder.</p>
+              <div class="actions-row" style="justify-content:center;margin-top:18px">
+                <a class="btn btn-secondary" href="#/signin?next=${encodeURIComponent(next)}">Go to sign in</a>
+                <button class="btn btn-ghost" type="button" id="resendBtn">Resend email</button></div></div></div>`;
+            $('#resendBtn').addEventListener('click', ev => resendConfirm(ev.currentTarget, email));
           } else { toast('Account created. Welcome to Explora!', { icon: 'user' }); finishAuth(next); }
         } else {
           await X.backend.sendReset(email);
@@ -1275,9 +1338,20 @@
         }
       } catch (err) {
         busy(btn, false);
-        formError(f, err.message);
+        if (err.code === 'exists') {
+          formError(f, 'An account with this email already exists, so no new email was sent.',
+            `<a class="link" href="#/signin?next=${encodeURIComponent(next)}">Sign in</a> or <a class="link" href="#/forgot">reset your password</a>. If you never confirmed it, sign in and we'll offer to resend the link.`);
+        } else if (mode === 'signin' && /isn't confirmed/.test(err.message)) {
+          formError(f, err.message, `<button type="button" class="link-btn" id="resendBtn">Resend the confirmation email</button>`);
+          $('#resendBtn').addEventListener('click', ev => resendConfirm(ev.currentTarget, email));
+        } else formError(f, err.message);
       }
     });
+  }
+  async function resendConfirm(btn, email) {
+    busy(btn, true, 'Sending…');
+    try { await X.backend.resendConfirmation(email); busy(btn, false); btn.textContent = 'Sent. Check your inbox and spam folder'; btn.disabled = true; toast('Confirmation email sent', { icon: 'check' }); }
+    catch (e) { busy(btn, false); toast(e.message, { icon: 'info' }); }
   }
   function viewReset() {
     if (!store.user()) {
@@ -1322,6 +1396,9 @@
           <button class="btn btn-secondary" style="margin-top:14px" type="submit">Save name</button>
         </form>
       </div>
+      ${X.backend.configured ? `<div class="card pad" style="margin-top:16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between">
+        <div><h2 style="font-size:19px">Username</h2><p class="small muted" style="margin:4px 0 0">${u.username ? `Friends find you as <strong>@${esc(u.username)}</strong>.` : 'Pick a username so friends can add you.'}</p></div>
+        <a class="btn btn-secondary btn-sm" href="#/friends">${u.username ? 'Friends' : 'Choose a username'} ${icon('right', 'icon-sm')}</a></div>` : ''}
       <div class="card pad" style="margin-top:16px">
         <h2 style="font-size:19px">Change password</h2>
         <form id="pwForm" novalidate>
@@ -1403,6 +1480,7 @@
     main.innerHTML = `<div class="container">${loadingHTML('Loading Explora…')}</div>`;
     await Promise.race([X.backend.init(), new Promise(r => setTimeout(r, 6000))]);
     route();
+    if (X.social) X.social.startUnread();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

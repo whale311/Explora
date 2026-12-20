@@ -17,7 +17,7 @@
     pending_payment: ['Awaiting payment', 'st-wait'], pending_verification: ['Pending verification', 'st-pending'],
     active: ['Active', 'st-ok'], rejected: ['Payment rejected', 'st-bad'], expired: ['Ended', 'st-muted'], cancelled: ['Cancelled', 'st-muted'],
   };
-  const TABS = [['overview', 'Overview'], ['deals', 'Deals'], ['redeem', 'Check in voucher'], ['promotions', 'Promotions'], ['billing', 'Billing'], ['profile', 'Store profile']];
+  const TABS = [['overview', 'Overview'], ['deals', 'Deals'], ['redeem', 'Check in voucher'], ['checkin', 'Check-in QR'], ['promotions', 'Promotions'], ['billing', 'Billing'], ['profile', 'Store profile']];
 
   R.merchant = (seg, q) => {
     const U = ui();
@@ -45,7 +45,7 @@
     U.title(m.name + ' · Merchant');
     U.main.innerHTML = `<div class="container">
       <div class="page-head"><div><span class="eyebrow">Merchant dashboard</span><h1>${esc(m.name)}</h1><p>${esc(X.CAT_LABEL[m.category] || m.category)} · ${esc(m.zone)}</p></div>
-        <a class="btn btn-primary" href="#/merchant?tab=redeem">${icon('ticket')} Check in a voucher</a></div>
+        <div class="head-actions"><a class="btn btn-secondary" href="#/merchant?tab=checkin">${icon('stamp')} Show check-in QR</a><a class="btn btn-primary" href="#/merchant?tab=redeem">${icon('ticket')} Check in a voucher</a></div></div>
       <nav class="segmented tabs scroll-x" aria-label="Dashboard sections" style="margin-bottom:20px">
         ${TABS.map(([k, l]) => `<a href="#/merchant?tab=${k}" ${tab === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}
       </nav>
@@ -53,7 +53,7 @@
     const tok = U.token();
     const show = html => { if (U.alive(tok)) $('#mBody').innerHTML = html; };
     const fail = e => show(U.errorHTML(e.message));
-    ({ overview, deals, redeem, promotions, billing, profile })[tab](m, show, fail, tok);
+    ({ overview, deals, redeem, checkin, promotions, billing, profile })[tab](m, show, fail, tok);
   };
 
   function intro() {
@@ -233,7 +233,7 @@
   // Voucher check-in: scan the QR or type the code
   // ------------------------------------------------------------------
   function redeem(m, show) {
-    const canScan = 'BarcodeDetector' in window && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+    const canScan = X.qrscan.supported();
     show(`<div class="detail" style="margin-top:0">
       <section class="card pad">
         <h2 class="h3">Check in a student's voucher</h2>
@@ -291,30 +291,123 @@
       box.innerHTML = `<div class="note note-bad">${icon('info')}<span>${esc(err.message)}</span></div>`;
     }
   }
-  async function openScanner() {
+  function openScanner() {
+    X.qrscan.open({
+      title: 'Scan voucher QR',
+      hint: "Point the camera at the QR code on the student's phone.",
+      match: /^EXPLORA-V:/i,
+      wrongText: "That isn't an Explora voucher QR. Ask the student to open the voucher in their Wallet.",
+      onResult: text => { $('#f-code').value = 'QR scanned'; lookup(text); },
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Check-in QR: the student scans it for a Passport stamp (+ cashback)
+  // ------------------------------------------------------------------
+  function qrSvg(text, alt) {
+    const qr = window.qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true, alt });
+  }
+  function checkin(m, show, fail, tok) {
     const U = ui();
-    let stream, timer;
-    const stop = () => { clearInterval(timer); if (stream) stream.getTracks().forEach(t => t.stop()); };
-    U.openDialog(`<div class="dlg-body"><div class="dlg-head"><h2>Scan voucher QR</h2><button class="icon-btn" data-close aria-label="Close">${icon('x')}</button></div>
-      <video id="scanVideo" playsinline muted style="width:100%;border-radius:12px;background:#000"></video>
-      <p class="small muted" id="scanMsg">Point the camera at the QR code on the student's phone.</p></div>`);
-    const dlgEl = $('#dialog');
-    dlgEl.addEventListener('close', stop, { once: true });
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-      const video = $('#scanVideo');
-      video.srcObject = stream; await video.play();
-      const det = new window.BarcodeDetector({ formats: ['qr_code'] });
-      timer = setInterval(async () => {
-        try {
-          const codes = await det.detect(video);
-          const hit = codes.find(c => /^EXPLORA-V:/i.test(c.rawValue));
-          if (hit) { stop(); U.closeDialog(); $('#f-code').value = 'QR scanned'; lookup(hit.rawValue); }
-        } catch { /* frame not ready */ }
-      }, 350);
-    } catch (e) {
-      $('#scanMsg').textContent = "Couldn't open the camera. Allow camera access, or type the code instead.";
-    }
+    B.rpc('merchant_recent_checkins').then(stats => {
+      const pct = Number(m.checkin_cashback_pct || 0);
+      show(`<div class="detail" style="margin-top:0">
+        <section class="card pad" id="ciMain">
+          <h2 class="h3">Show a check-in QR</h2>
+          <p class="small muted">When a student pays at your counter, create a code and let them scan it in Explora. They get a Passport stamp and 10 coins${pct ? `, plus ${pct}% cashback on the bill you enter` : ''}. Each code works once and expires after 10 minutes.</p>
+          <form id="ciForm" novalidate style="margin-top:12px">
+            <div class="field"><label for="f-cibill">Bill amount (RM) <span class="muted">(optional${pct ? ', needed for cashback' : ''})</span></label>
+              <input id="f-cibill" type="number" min="0.01" max="5000" step="0.01" inputmode="decimal" placeholder="e.g. 18.50"><span class="err" id="e-cibill"></span></div>
+            <div class="form-error" role="alert" tabindex="-1" hidden></div>
+            <button class="btn btn-primary" style="margin-top:12px" type="submit">${icon('stamp')} Create check-in QR</button>
+          </form>
+        </section>
+        <aside class="stack">
+          <section class="card pad">
+            <h2 class="h3">Check-in rewards</h2>
+            <p class="small muted">Optional cashback on check-ins, recorded in the student's Explora wallet. Explora limits it to RM20 per check-in.</p>
+            <form id="ciSet" novalidate>
+              <div class="grid-2">
+                <div class="field"><label for="f-cipct">Cashback %</label><input id="f-cipct" type="number" min="0" max="30" step="0.5" value="${pct}"><span class="err" id="e-cipct"></span></div>
+                <div class="field"><label for="f-cicap">Max per check-in (RM)</label><input id="f-cicap" type="number" min="0" max="20" step="0.5" value="${m.checkin_cashback_cap_rm ?? ''}" placeholder="RM20"><span class="err" id="e-cicap"></span></div>
+              </div>
+              <div class="form-error" role="alert" tabindex="-1" hidden></div>
+              <button class="btn btn-secondary btn-sm" style="margin-top:12px" type="submit">Save</button>
+            </form>
+          </section>
+          <section class="card pad">
+            <h2 class="h3">Check-ins</h2>
+            <div class="stat-row" style="margin:10px 0">
+              <div class="stat"><span>Today</span><strong>${stats.today}</strong></div>
+              <div class="stat"><span>All time</span><strong>${stats.total}</strong></div>
+              <div class="stat"><span>Cashback</span><strong>${X.fmtRM(stats.cashback_rm)}</strong></div>
+            </div>
+            ${stats.recent.length ? stats.recent.map(r => `<div class="txn"><span>${esc(r.student_first_name)}${r.bill_rm != null ? ` · bill ${X.fmtRM(r.bill_rm)}` : ''}<br><span class="small muted">${esc(fmtDT(r.claimed_at))}</span></span><span class="amt">${Number(r.cashback_rm) ? '+' + X.fmtRM(r.cashback_rm) : ''}</span></div>`).join('') : '<p class="small muted">No check-ins yet.</p>'}
+          </section>
+        </aside></div>`);
+      const f = $('#ciForm');
+      f.addEventListener('submit', async e => {
+        e.preventDefault();
+        const v = $('#f-cibill').value.trim();
+        const bill = v ? Number(v) : null;
+        if (!U.fieldErr(f, 'cibill', bill == null || (bill > 0 && bill <= 5000) ? '' : 'Between RM0.01 and RM5000, or leave it empty.')) return;
+        const btn = f.querySelector('button'); U.busy(btn, true, 'Creating…');
+        try { showCode(await B.rpc('merchant_create_checkin', { p_bill_rm: bill }), tok); }
+        catch (err) { U.busy(btn, false); U.formError(f, err.message); }
+      });
+      const sf = $('#ciSet');
+      sf.addEventListener('submit', async e => {
+        e.preventDefault();
+        const p = Number($('#f-cipct').value || 0), capV = $('#f-cicap').value.trim(), cap = capV === '' ? null : Number(capV);
+        let ok = U.fieldErr(sf, 'cipct', p >= 0 && p <= 30 ? '' : 'Between 0 and 30.');
+        ok = U.fieldErr(sf, 'cicap', cap == null || (cap >= 0 && cap <= 20) ? '' : 'Between RM0 and RM20.') && ok;
+        if (!ok) return;
+        const btn = sf.querySelector('button'); U.busy(btn, true, 'Saving…');
+        const r = await B.sb.from('merchants').update({ checkin_cashback_pct: p, checkin_cashback_cap_rm: cap }).eq('id', m.id);
+        if (r.error) { U.busy(btn, false); U.formError(sf, B.friendly(r.error)); return; }
+        await B.refreshMerchant();
+        U.toast('Check-in rewards saved', { icon: 'check' });
+        U.rerender();
+      });
+    }).catch(fail);
+  }
+  function showCode(c, tok) {
+    const U = ui();
+    const box = $('#ciMain');
+    const end = new Date(c.expires_at).getTime();
+    box.innerHTML = `<div class="ci-card">
+      <div class="dlg-head" style="margin:0"><h2 class="h3">Ask the student to scan</h2>${U.statusChip('wait', { wait: ['Waiting', 'st-pending'] })}</div>
+      <div class="qr-box">${qrSvg(X.checkinLink(c.token), 'Check-in QR code')}</div>
+      <p class="small muted" style="text-align:center">Or type this code in Explora → Scan:</p>
+      <div class="code" style="justify-content:center">${esc(c.code)}</div>
+      <p class="small" style="text-align:center">${c.bill_rm != null ? `Bill ${X.fmtRM(c.bill_rm)}` : 'No bill entered'}${Number(c.cashback_rm) ? ` · ${X.fmtRM(c.cashback_rm)} cashback` : ''} · +${c.coins} coins · <span id="ciLeft"></span></p>
+      <div class="dlg-actions" style="justify-content:center"><button class="btn btn-ghost btn-sm" id="ciCancel">Cancel code</button></div>
+    </div>`;
+    let stopped = false;
+    const finish = html => { stopped = true; clearInterval(t1); clearTimeout(t2); box.innerHTML = html + `<button class="btn btn-primary" style="margin-top:14px" id="ciNext">${icon('stamp')} Next customer</button>`; $('#ciNext').addEventListener('click', () => U.rerender()); };
+    const t1 = setInterval(() => {
+      const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+      const el = $('#ciLeft'); if (el) el.textContent = `expires in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    }, 1000);
+    let t2;
+    const poll = async () => {
+      if (stopped || !U.alive(tok)) return;
+      try {
+        const st = await B.rpc('merchant_checkin_status', { p_id: c.id });
+        if (st.claimed) return finish(`<div class="note note-ok">${icon('check')}<span><strong>${esc(st.student_first_name)} checked in.</strong> ${st.student_verified ? 'Verified Monash student. ' : ''}${Number(st.cashback_rm) ? X.fmtRM(st.cashback_rm) + ' cashback credited.' : 'Passport stamp given.'}</span></div>`);
+        if (st.expired) return finish(`<div class="note">${icon('clock')}<span>This code expired before it was used.</span></div>`);
+      } catch { /* try again */ }
+      t2 = setTimeout(poll, 2500);
+    };
+    t2 = setTimeout(poll, 2500);
+    U.onLeave = () => { stopped = true; clearInterval(t1); clearTimeout(t2); };
+    $('#ciCancel').addEventListener('click', async () => {
+      try { await B.rpc('merchant_cancel_checkin', { p_id: c.id }); } catch { /* expired anyway */ }
+      finish(`<div class="note">${icon('info')}<span>Code cancelled.</span></div>`);
+    });
   }
 
   // ------------------------------------------------------------------

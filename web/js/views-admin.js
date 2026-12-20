@@ -9,7 +9,7 @@
   const R = (X.routes = X.routes || {});
   const ui = () => X.ui;
   const fmtDT = iso => (iso ? new Date(iso).toLocaleString('en-MY', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '–');
-  const TABS = [['queue', 'Payment queue'], ['orders', 'All orders'], ['merchants', 'Merchants'], ['revenue', 'Revenue'], ['settings', 'Payment settings'], ['users', 'Users']];
+  const TABS = [['queue', 'Payment queue'], ['orders', 'All orders'], ['merchants', 'Merchants'], ['revenue', 'Revenue'], ['settings', 'Payment settings'], ['users', 'Users'], ['reports', 'Chat reports']];
   const TYPE = { student_deal: 'Student deal', merchant_promotion: 'Merchant promotion' };
 
   R.admin = (seg, q) => {
@@ -32,8 +32,37 @@
     const tok = U.token();
     const show = html => { if (U.alive(tok)) $('#aBody').innerHTML = html; };
     const fail = e => show(U.errorHTML(e.message));
-    ({ queue, orders, merchants, revenue, settings, users })[tab](q, show, fail, tok);
+    ({ queue, orders, merchants, revenue, settings, users, reports })[tab](q, show, fail, tok);
   };
+
+  // Reported chat messages. Admins never read chats; they see only the
+  // reported text as it was when reported, plus who sent and reported it.
+  async function reports(q, show, fail, tok) {
+    const U = ui();
+    const all = q.get('all') === '1';
+    let list;
+    try { list = await B.rpc('admin_list_reports', { p_open_only: !all }); } catch (e) { return fail(e); }
+    if (!U.alive(tok)) return;
+    show(`<div class="section-head" style="margin-top:0"><div><h2>Chat reports</h2><p>Only the reported message is shown. Admins can't open chats.</p></div>
+        <div class="segmented" role="group" aria-label="Show"><a href="#/admin?tab=reports" ${all ? '' : 'aria-current="page"'}>Open</a><a href="#/admin?tab=reports&all=1" ${all ? 'aria-current="page"' : ''}>All</a></div></div>
+      ${list.length ? `<div class="stack">${list.map(r => `<article class="card pad report-card">
+          <div class="report-meta small muted">Reported ${esc(fmtDT(r.created_at))} by ${esc(r.reporter.name)}${r.reporter.email ? ` (${esc(r.reporter.email)})` : ''}</div>
+          <blockquote class="report-body">${esc(r.body)}</blockquote>
+          <p class="small"><strong>Reason:</strong> ${esc(r.reason)}</p>
+          <p class="small"><strong>Sent by:</strong> ${esc(r.sender.name || 'Deleted account')}${r.sender.username ? ` @${esc(r.sender.username)}` : ''}${r.sender.email ? ` · ${esc(r.sender.email)}` : ''}
+            ${r.sender_reports > 1 ? `<span class="badge badge-warn">${r.sender_reports} reports about this person</span>` : ''}</p>
+          ${r.resolved_at ? `<p class="small muted">${r.action === 'deleted' ? 'Message removed' : 'Dismissed'} ${esc(fmtDT(r.resolved_at))}</p>`
+            : `<div class="actions-row"><button class="btn btn-primary btn-sm" data-rep-del="${esc(r.id)}">${icon('trash', 'icon-sm')} Remove message</button>
+               <button class="btn btn-ghost btn-sm" data-rep-ok="${esc(r.id)}">Dismiss</button></div>`}
+        </article>`).join('')}</div>`
+        : `<div class="card empty"><div class="empty-icon">${icon('check')}</div><h3>No ${all ? '' : 'open '}reports</h3><p>Reported chat messages show up here.</p></div>`}`);
+    $$('[data-rep-del],[data-rep-ok]').forEach(b => b.addEventListener('click', async () => {
+      const del = !!b.dataset.repDel;
+      U.busy(b, true);
+      try { await B.rpc('admin_resolve_report', { p_report: b.dataset.repDel || b.dataset.repOk, p_delete_message: del }); U.toast(del ? 'Message removed' : 'Report dismissed', { icon: 'check' }); U.rerender(); }
+      catch (e) { U.busy(b, false); U.toast(e.message, { icon: 'info' }); }
+    }));
+  }
 
   async function withPayers(list) {
     const ids = [...new Set(list.map(o => o.user_id))];

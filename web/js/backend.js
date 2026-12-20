@@ -41,6 +41,9 @@
     saved: new Set(),      // saved place ids for the signed-in user
     settings: null,
     promotions: [],
+    equippedIds: [],       // companion items the signed-in user is wearing
+    // Live chat updates need Supabase Realtime (a *.supabase.co project); elsewhere chats poll.
+    realtime: configured && /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(String(C.supabaseUrl).replace(/\/+$/, '')),
     on: fn => listeners.add(fn),
     emit,
   });
@@ -55,7 +58,9 @@
     if (/JWT expired|invalid JWT|refresh_token/i.test(msg)) return 'Your session expired. Please sign in again.';
     if (/permission denied|row-level security/i.test(msg)) return "You don't have permission to do that.";
     if (/Invalid login credentials/i.test(msg)) return 'Email or password is incorrect.';
-    if (/Email not confirmed/i.test(msg)) return 'Confirm your email first: open the link we sent you, then sign in.';
+    if (/Email not confirmed/i.test(msg)) return "Your email isn't confirmed yet. Open the link we emailed you, then sign in.";
+    if (/email rate limit|over_email_send_rate_limit/i.test(msg)) return "Too many emails sent in the last hour. Wait a while, then try again (check your spam folder too).";
+    if (/For security purposes, you can only request this after (\d+) seconds?/i.test(msg)) return 'Please wait ' + msg.match(/(\d+) seconds?/)[1] + ' seconds before asking for another email.';
     if (/User already registered/i.test(msg)) return 'An account with this email already exists. Try signing in.';
     if (/Password should be/i.test(msg)) return msg;
     if (/exceeded the maximum allowed size|Payload too large|413/i.test(msg)) return 'That file is larger than 5 MB.';
@@ -96,6 +101,8 @@
       cashback: Number(p.cashback_credit_rm || 0),
       species: p.companion_species || 'cat',
       petName: p.companion_name || 'Mocha',
+      username: p.username || null,
+      equipped: X.pixel ? X.pixel.slotsFrom(B.equippedIds) : {},
     };
   };
   B.signedIn = () => !!B.session;
@@ -103,17 +110,25 @@
   B.isMerchant = () => !!(B.merchant && B.merchant.status === 'approved');
 
   async function loadUserData() {
-    if (!B.session) { B.profile = null; B.merchant = null; B.saved = new Set(); return; }
+    if (!B.session) { B.profile = null; B.merchant = null; B.saved = new Set(); B.equippedIds = []; return; }
     const uid = B.session.user.id;
-    const [prof, saved, merch] = await Promise.all([
+    const [prof, saved, merch, inv] = await Promise.all([
       sb.from('profiles').select('*').eq('id', uid),
       sb.from('saved_places').select('place_id').eq('user_id', uid),
       sb.from('merchants').select('*').eq('owner_id', uid),
+      sb.from('user_inventory').select('item_id').eq('user_id', uid).eq('equipped', true),
     ]);
     B.profile = (prof.data && prof.data[0]) || null;
     B.saved = new Set((saved.data || []).map(r => r.place_id));
     B.merchant = (merch.data && merch.data[0]) || null;
+    B.equippedIds = (inv.data || []).map(r => r.item_id);
   }
+  B.refreshEquipped = async function () {
+    if (!B.session) return;
+    const { data } = await sb.from('user_inventory').select('item_id').eq('user_id', B.session.user.id).eq('equipped', true);
+    B.equippedIds = (data || []).map(r => r.item_id);
+    emit('profile');
+  };
   B.refreshProfile = async function () {
     if (!B.session) return;
     const { data } = await sb.from('profiles').select('*').eq('id', B.session.user.id);
@@ -160,8 +175,19 @@
       options: { data: { full_name: name }, emailRedirectTo: location.origin + location.pathname + '#/signin?confirmed=1' },
     });
     if (error) throw new Error(B.friendly(error));
+    // Supabase answers a sign-up for an already registered email with a stand-in
+    // user that has no identities, and sends no email. Say so instead of
+    // pretending a confirmation email is on its way.
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw Object.assign(new Error('An account with this email already exists.'), { code: 'exists' });
+    }
     // With "Confirm email" on (recommended) there is no session until the link is opened.
     return { needsConfirm: !data.session };
+  };
+  B.resendConfirmation = async email => {
+    need();
+    const { error } = await sb.auth.resend({ type: 'signup', email, options: { emailRedirectTo: location.origin + location.pathname + '#/signin?confirmed=1' } });
+    if (error) throw new Error(B.friendly(error));
   };
   B.signIn = async ({ email, password }) => {
     need();

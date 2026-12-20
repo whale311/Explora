@@ -2,9 +2,14 @@
 
 A guide to food, drinks, student deals and things to do around Bandar Sunway, for Monash Malaysia students.
 
-- **Students** browse 394 places, save favourites, buy or claim student deals, and keep vouchers in a wallet. They also earn coins, finish quests and dress up a pixel companion.
-- **Merchants** apply to join, post deals, check in vouchers at the counter, and buy featured banners or sponsored cards.
-- **Admins** check payments against receipts, approve merchants, manage the payment QR code and watch revenue.
+- **Students** browse 394 places, save favourites, buy or claim student deals, and keep vouchers in a wallet. They also:
+  - check in at partner stores by scanning a QR, for a Passport stamp, coins and cashback;
+  - collect stamps for Passport rewards and finish weekly quests that reset every Monday;
+  - dress up a pixel companion with cosmetics bought with coins;
+  - add friends by username, chat one-to-one or in groups, and share places;
+  - drop their own private pins on the map, and spin a wheel for a random place.
+- **Merchants** apply to join, post deals, check in vouchers at the counter, show a one-time check-in QR, and buy featured banners or sponsored cards.
+- **Admins** check payments against receipts, approve merchants, manage the payment QR code, watch revenue and review reported chat messages.
 
 Payments are manual for now. The buyer scans a DuitNow QR code, pays, and uploads a receipt. An admin approves it, and only then does the voucher or promotion unlock.
 
@@ -18,12 +23,16 @@ web/                     the website: static HTML, CSS and JavaScript, no build 
   js/core.js             data model, search, filters, saved places
   js/backend.js          Supabase client, sign-in, uploads, and paymentsService
   js/app.js              router, home, explore, place and deal pages, sign-in pages
-  js/views-wallet.js     checkout, wallet, passport, companion
-  js/views-merchant.js   merchant onboarding and dashboard
-  js/views-admin.js      payment queue, orders, merchants, revenue, settings, users
-  js/map.js, pixel.js    schematic map, pixel companion art
+  js/views-wallet.js     checkout and wallet
+  js/views-rewards.js    Passport, weekly quests, check-in (Scan), companion closet
+  js/views-social.js     friends, chats, sharing places
+  js/views-merchant.js   merchant onboarding and dashboard, check-in QR
+  js/views-admin.js      payment queue, orders, merchants, revenue, settings, users, chat reports
+  js/qrscan.js           camera QR scanner (BarcodeDetector, or jsQR as a fallback)
+  js/pins.js, spin.js    personal map pins, spin the wheel
+  js/map.js, pixel.js    schematic map, pixel companion art and cosmetics
   data/                  places and curated content (see "Edit content")
-  vendor/                supabase-js 2.120.1, qrcode-generator 2.0.4 (both MIT)
+  vendor/                supabase-js 2.120.1, qrcode-generator 2.0.4 (both MIT), jsQR 1.4.0 (Apache-2.0)
   config.example.js      template for config.js (config.js itself is generated and not committed)
 supabase/
   migrations/            database tables, row-level security, server functions, storage buckets
@@ -46,6 +55,13 @@ The browser only ever has the **anon (publishable) key**. That key can do only w
   - Approving an order is a single transaction: it issues the voucher and coins exactly once and re-checks stock.
   - Only the merchant who owns a voucher's deal can redeem it, and only once. Cashback is worked out on the server, capped by the deal.
   - Users cannot change their own role.
+  - Check-ins, stamps, quest progress and Passport rewards are counted on the server from real records, so they can't be faked from the browser. Each check-in code works once, expires after 10 minutes, and gives at most one stamp per store per day. Merchants can't check in at their own store.
+- **Friends and chat.**
+  - Only members can read a chat, and only messages sent after they joined.
+  - Direct messages need an accepted friendship. Blocking stops messages and requests both ways. Sending is limited to 20 messages a minute.
+  - People find each other by username only. Searches and chats never show an email address.
+  - Admins can't open chats. They see only a reported message, as it was when reported.
+- **Map pins** are private: each user can read and change only their own.
 - **Receipts** go to a private bucket.
   - Each file must sit in the uploader's own folder and belong to their own open order.
   - Allowed types are PNG, JPG, WEBP and PDF, up to 5 MB. The bucket enforces this, not just the page.
@@ -53,7 +69,7 @@ The browser only ever has the **anon (publishable) key**. That key can do only w
 - **No secrets in the code.** `config.js` is generated from environment variables. The script refuses the service_role or secret key, and so does the site at runtime.
 - **Content-Security-Policy.** Scripts load only from the site itself. Images and API calls are allowed only from `*.supabase.co`.
 
-`tests/` proves these rules (97 database checks, 70 browser checks). See "Tests".
+`tests/` proves these rules (227 database checks, 140 browser checks). See "Tests".
 
 ## Set up Supabase (once)
 
@@ -64,6 +80,10 @@ The browser only ever has the **anon (publishable) key**. That key can do only w
    3. `supabase/migrations/20261219000300_functions.sql`
    4. `supabase/migrations/20261219000400_storage.sql`
    5. `supabase/seed.sql`
+   6. `supabase/migrations/20261220000100_features.sql` (Passport, check-ins, weekly quests, cosmetics, friends and chat, map pins)
+
+   Paste and run each file as a whole: the SQL Editor runs it as one transaction, so if it fails nothing changes and you can fix the problem and run it again.
+   **Already set up?** Run only file 6, once.
 
    With the Supabase CLI, use `supabase link` then `supabase db push`, and run `seed.sql` in the SQL Editor.
 3. Under **Authentication**:
@@ -81,6 +101,7 @@ The browser only ever has the **anon (publishable) key**. That key can do only w
    After that, an admin can change other users' roles in **Admin > Users**.
 5. **Upload the payment QR code** in **Admin > Payment settings**, and set the recipient name and instructions.
    - The site falls back to `web/assets/payment-qr.png` until you do. That file shows a personal name, so it is in `.gitignore` and is not in the repository.
+6. **Live chat (optional).** File 6 adds the `messages` table to Supabase Realtime, so new messages appear instantly. Check it under **Database > Publications > supabase_realtime**. Without Realtime, open chats check for new messages every 3 seconds.
 
 ## Run the website
 
@@ -149,7 +170,8 @@ Free deals skip payment and go straight to the wallet. A buyer can have at most 
 - **Prices, ratings and practical tags** (halal, Wi-Fi and so on) exist for about 60 curated places and are **not verified**.
 - **Map** is a schematic SVG, so no API key is needed. Mall shops are pinned at their mall, and walking times are straight-line estimates.
 - **Photos** are illustrative Unsplash photos and don't show the actual venues. The site labels them.
-- **Passport stamps** for visiting places are not built yet.
+- **Check-in cashback** is set by each merchant (0–30% of the bill, with their own cap) and is limited to RM20 per check-in. Like voucher cashback, it is wallet credit only.
+- **Scanning with the camera** needs HTTPS (or `localhost`) and camera permission. Students can always type the 6-character code instead.
 
 ## Tests
 
@@ -159,11 +181,13 @@ The tests run the real migrations in [PGlite](https://pglite.dev), which is Post
 cd tests
 npm install
 npm run test:db        # 97 database and security checks
+npm run test:features  # 130 checks: check-ins, Passport, quests, friends, chat, pins
 npm run server         # in a second terminal: local stand-in on http://127.0.0.1:8780
 npm run test:e2e       # 70 checks driving Chrome through every role
+npm run test:e2e-features  # 70 checks for the new features in Chrome, incl. phone widths
 ```
 
-The browser test needs Google Chrome. Set `CHROME_PATH` if Chrome is not in the usual place. Restart the server before each browser run, because the test creates fixed accounts.
+The browser tests need Google Chrome. Set `CHROME_PATH` if Chrome is not in the usual place. Restart the server before each `test:e2e` run, because it creates fixed accounts. `test:e2e-features` uses new accounts each time.
 
 ## Rebuild the place data
 
@@ -198,6 +222,7 @@ The software side is ready for a pilot. These are not software problems, and the
 - OpenStreetMap, (c) OpenStreetMap contributors, ODbL. The credit must stay visible on the website.
 - Sunway Square tenants: sunwaysquare.com mall directory (names and unit numbers only), checked 2026-12-10.
 - Sunway Geo Avenue tenants: sunwaysuperapp.com.my merchants page (names and unit numbers only), checked 2026-12-10.
+- QR decoding fallback: [jsQR](https://github.com/cozmo/jsQR) 1.4.0, Apache-2.0 (licence in `web/vendor/jsQR.LICENSE.txt`).
 
 ## Working as a team
 

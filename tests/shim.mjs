@@ -68,17 +68,26 @@ alter default privileges in schema public grant all on sequences to anon, authen
 grant usage on schema public to service_role;
 `;
 
-export async function makeDb({ seed = true } = {}) {
+// before: only apply migrations whose file name sorts before this string
+// (to test upgrading a database that already has data).
+export async function makeDb({ seed = true, before = null } = {}) {
   const db = new PGlite();
   await db.exec(SHIM);
   const dir = path.join(ROOT, 'supabase', 'migrations');
   for (const f of fs.readdirSync(dir).sort()) {
-    try { await db.exec(fs.readFileSync(path.join(dir, f), 'utf8')); }
-    catch (e) { throw new Error(`migration ${f}: ${e.message}`); }
+    if (before && f >= before) continue;
+    await applyMigration(db, f);
   }
   await db.exec('grant all on all tables in schema public to service_role; grant usage on schema public to service_role;');
   if (seed) await db.exec(fs.readFileSync(path.join(ROOT, 'supabase', 'seed.sql'), 'utf8'));
   return db;
+}
+
+export async function applyMigration(db, file) {
+  const sql = fs.readFileSync(path.join(ROOT, 'supabase', 'migrations', file), 'utf8');
+  // the SQL Editor runs a pasted file as one transaction: all or nothing
+  try { await db.exec(`begin;\n${sql}\ncommit;`); }
+  catch (e) { await db.exec('rollback').catch(() => {}); throw new Error(`migration ${file}: ${e.message}`); }
 }
 
 // Run fn as a given role/user inside one transaction, like PostgREST does.

@@ -17,7 +17,12 @@
     { name: 'BRT USJ 7', lat: 3.0550, lng: 101.5920 },
   ];
   const CLUSTER_OFFSET = { 'Sunway Square Mall': { dx: -14, dy: -12 }, 'Sunway Geo Avenue': { dx: 14, dy: 12 } };
-  X.MAP = { MONASH, BRT, proj };
+  const unproj = (x, y) => ({ lat: B.lat - y / B.k, lng: x / B.k + B.lng });
+  X.MAP = { MONASH, BRT, proj, unproj };
+  // personal pins
+  const PIN_ICON = { star: 'star', home: 'home', food: 'food', study: 'book', meet: 'users', heart: 'heart', flag: 'flag' };
+  const PIN_COLOR = { orange: '#F97316', green: '#16A34A', blue: '#2563EB', pink: '#DB2777', purple: '#7C3AED' };
+  X.PIN_ICON = PIN_ICON; X.PIN_COLOR = PIN_COLOR;
 
   const lagP = proj(3.0696, 101.6067), pyrP = proj(3.0725, 101.6075);
   // [x, y, text, screen px]
@@ -70,12 +75,14 @@
         ${['Food', 'Cafe', 'Dessert', 'Fun', 'Outdoors', 'Shops'].map(c => `<span><i style="background:${X.CAT_COLOR[c]}"></i>${X.CAT_LABEL[c].replace(' & active', '')}</span>`).join('')}
         <span><i style="background:var(--saved);box-shadow:0 0 0 2px var(--surface-solid),0 0 0 4px var(--saved)"></i>Saved</span>
         <span><i style="background:var(--primary);border-radius:3px"></i>Monash</span>
+        <span><i style="background:#7C3AED;border-radius:50% 50% 50% 0;transform:rotate(-45deg)"></i>My pins</span>
       </div>`;
     const svg = wrap.querySelector('svg');
     const pinsG = svg.querySelector('.pins');
     const labelsG = svg.querySelector('.labels');
     let vb = { x: 0, y: 0, w: 640, h: 640 };
     let selected = opts.selected || null;
+    let addMode = null; // callback({ lat, lng }) while the user is placing a pin
 
     function size() { const r = svg.getBoundingClientRect(); return { w: r.width || 600, h: r.height || 460 }; }
     function apply() {
@@ -135,6 +142,18 @@
           <text x="${x}" y="${y + 3.5 * k}" text-anchor="middle" font-size="${9 * k}" font-weight="800" fill="#fff" style="font-family:var(--font)">B</text></g>`;
       });
       const s = 15 * k;
+      // personal pins: a teardrop with an icon, on top of everything but Monash
+      (opts.getPins ? opts.getPins() : []).forEach(u => {
+        const { x, y } = proj(u.lat, u.lng);
+        const sel = selected === 'u' + u.id, s = (sel ? 1.25 : 1) * k;
+        const col = PIN_COLOR[u.color] || PIN_COLOR.orange;
+        out += `<g class="pin upin ${sel ? 'sel' : ''}" data-key="u${X.esc(u.id)}" tabindex="0" role="button" aria-label="My pin: ${X.esc(u.label)}">
+          <circle cx="${x}" cy="${y - 16 * s}" r="${18 * s}" fill="transparent"/>
+          <path class="pin-dot" transform="translate(${x},${y}) scale(${s})" d="M0 0C-3-6-12-11-12-19a12 12 0 0 1 24 0C12-11 3-6 0 0z" fill="${col}" stroke-width="2"/>
+          <g transform="translate(${x - 7.5 * s},${y - 26.5 * s}) scale(${0.62 * s})" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${X.iconPaths[PIN_ICON[u.icon] || 'star']}</g>
+          ${sel || k < 0.9 ? `<text x="${x}" y="${y + 13 * s}" text-anchor="middle" font-size="${11.5 * k}" font-weight="800" fill="var(--heading)" stroke="var(--surface-solid)" stroke-width="${3.5 * k}" paint-order="stroke" style="font-family:var(--font)">${X.esc(u.label)}</text>` : ''}
+        </g>`;
+      });
       out += `<g class="pin ${selected === 'monash' ? 'sel' : ''}" data-key="monash" tabindex="0" role="button" aria-label="Monash University Malaysia (reference point)">
         <rect class="pin-dot" x="${MON.x - s}" y="${MON.y - s}" width="${s * 2}" height="${s * 2}" rx="${6 * k}" fill="var(--primary)" stroke-width="${2.5 * k}"/>
         <path transform="translate(${MON.x - 9 * k},${MON.y - 9 * k}) scale(${0.75 * k})" d="M2 9l10-5 10 5-10 5zM6 11v5c3 2 9 2 12 0v-5" fill="none" stroke="var(--on-primary)" stroke-width="2.2" stroke-linejoin="round"/>
@@ -179,11 +198,14 @@
     const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) { drag = null; svg.classList.remove('dragging'); } };
     svg.addEventListener('pointerup', end);
     svg.addEventListener('pointercancel', end);
+    const toMap = (cx, cy) => { const r = svg.getBoundingClientRect(); return { x: vb.x + (cx - r.left) / r.width * vb.w, y: vb.y + (cy - r.top) / r.height * vb.h }; };
     svg.addEventListener('click', e => {
       if (moved) { moved = false; return; }
+      if (addMode) { const m = toMap(e.clientX, e.clientY); const cb = addMode; setAddMode(null); cb(unproj(m.x, m.y)); return; }
       const g = e.target.closest('[data-key]');
       if (g) select(g.dataset.key, true);
     });
+    function setAddMode(cb) { addMode = cb; svg.classList.toggle('adding', !!cb); wrap.classList.toggle('adding', !!cb); }
     svg.addEventListener('keydown', e => {
       if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-key]')) { e.preventDefault(); select(e.target.closest('[data-key]').dataset.key, true); }
       if (e.key === '+' || e.key === '=') zoom(1 / 1.3);
@@ -219,6 +241,9 @@
     return {
       render: renderPins,
       select,
+      setAddMode,
+      dropAtCentre() { if (!addMode) return; const cb = addMode; setAddMode(null); cb(unproj(vb.x + vb.w / 2, vb.y + vb.h / 2)); },
+      focusPoint(lat, lng, key) { const pos = proj(lat, lng); if (key) selected = key; center(pos.x, pos.y, 320); },
       focusPlace(p) {
         const pos = proj(p.lat, p.lng);
         selected = p.approx ? 'm' + p.area : 'p' + p.id;

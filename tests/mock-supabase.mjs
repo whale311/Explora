@@ -67,7 +67,7 @@ const userJson = u => ({
   id: u.id, aud: 'authenticated', role: 'authenticated', email: u.email,
   email_confirmed_at: u.email_confirmed_at, confirmed_at: u.email_confirmed_at,
   user_metadata: u.raw_user_meta_data || {}, app_metadata: { provider: 'email', providers: ['email'] },
-  created_at: u.created_at, updated_at: u.created_at, identities: [],
+  created_at: u.created_at, updated_at: u.created_at, identities: [{ id: u.id, user_id: u.id, provider: 'email' }],
 });
 function session(u) {
   const exp = Math.floor(Date.now() / 1000) + 3600;
@@ -83,7 +83,11 @@ async function auth(req, res, url, body) {
   const j = body.length ? JSON.parse(body) : {};
   if (p === '/signup' && req.method === 'POST') {
     if (!j.password || j.password.length < 6) return send(res, 422, { code: 422, error_code: 'weak_password', msg: 'Password should be at least 6 characters.' });
-    if (await getUser('lower(email)', String(j.email).toLowerCase())) return send(res, 422, { code: 422, error_code: 'user_already_exists', msg: 'User already registered' });
+    const existing = await getUser('lower(email)', String(j.email).toLowerCase());
+    // Like Supabase: with email confirmation on, a sign-up for a registered email
+    // "succeeds" with no identities and sends nothing (so emails can't be probed).
+    if (existing && !AUTOCONFIRM) return send(res, 200, { ...userJson({ ...existing, id: crypto.randomUUID() }), identities: [] });
+    if (existing) return send(res, 422, { code: 422, error_code: 'user_already_exists', msg: 'User already registered' });
     const r = await serial(() => db.query(`insert into auth.users (email, encrypted_password, raw_user_meta_data, email_confirmed_at) values ($1,$2,$3,$4) returning *`,
       [String(j.email).toLowerCase(), hashPw(j.password), JSON.stringify(j.data || {}), AUTOCONFIRM ? new Date().toISOString() : null]));
     const u = r.rows[0];
@@ -116,6 +120,7 @@ async function auth(req, res, url, body) {
   }
   if (p === '/logout') return send(res, 204);
   if (p === '/recover') return send(res, 200, {});
+  if (p === '/resend') return send(res, 200, {});
   send(res, 404, { msg: 'not found ' + p });
 }
 
@@ -154,7 +159,7 @@ async function rest(req, res, url, body) {
       const args = body.length ? JSON.parse(body) : {};
       const keys = Object.keys(args);
       const out = await asRole(c, tx => tx.query(`select public.${qi(parts[1])}(${keys.map((k, i) => `${qi(k)} => $${i + 1}`).join(', ')}) as r`,
-        keys.map(k => (args[k] !== null && typeof args[k] === 'object' ? JSON.stringify(args[k]) : args[k]))));
+        keys.map(k => (args[k] !== null && typeof args[k] === 'object' && !Array.isArray(args[k]) ? JSON.stringify(args[k]) : args[k]))));
       return send(res, 200, out.rows[0].r ?? null);
     }
     const table = `public.${qi(parts[0])}`;
