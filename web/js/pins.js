@@ -109,10 +109,22 @@
         <button class="icon-btn" data-action="close-preview" aria-label="Close preview" style="width:36px;height:36px">${icon('x')}</button></div>
       ${p.note ? `<p class="small">${esc(p.note)}</p>` : ''}
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        ${B.configured ? `<button class="btn btn-primary btn-sm" data-pin-share="${esc(p.id)}">${icon('send', 'icon-sm')} Send to a chat</button>` : ''}
         <button class="btn btn-secondary btn-sm" data-pin-edit="${esc(p.id)}">${icon('edit', 'icon-sm')} Edit</button>
         <button class="btn btn-ghost btn-sm" data-pin-move="${esc(p.id)}">${icon('pin', 'icon-sm')} Move</button>
         <a class="btn btn-ghost btn-sm" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">${icon('external', 'icon-sm')} Directions</a>
         <button class="btn btn-ghost btn-sm danger" data-pin-del="${esc(p.id)}">${icon('trash', 'icon-sm')} Delete</button>
+      </div>`;
+  };
+
+  // a pin a friend sent in chat (not saved anywhere until you choose to)
+  UI.sharedPreview = function (p) {
+    return `<div class="preview-top" style="grid-template-columns:auto 1fr auto">${pinGlyph(p)}
+        <div><h3 style="font-size:16px">${esc(p.label)}</h3><div class="small muted">Shared pin · ${esc(coords(p))}</div></div>
+        <button class="icon-btn" data-action="close-preview" aria-label="Close preview" style="width:36px;height:36px">${icon('x')}</button></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-primary btn-sm" data-action="save-shared">${icon('plus', 'icon-sm')} Save to my pins</button>
+        <a class="btn btn-ghost btn-sm" href="https://www.google.com/maps/dir/?api=1&destination=${(+p.lat).toFixed(6)},${(+p.lng).toFixed(6)}&travelmode=walking" target="_blank" rel="noopener">${icon('external', 'icon-sm')} Directions</a>
       </div>`;
   };
 
@@ -123,7 +135,7 @@
       ${P.signedIn() && n ? `<div class="note note-info">${icon('info')}<span>${n} pin${n === 1 ? ' is' : 's are'} saved in this browser only. <button class="link-btn" id="pinImport">Move to my account</button></span></div>` : ''}
       ${P.items.length ? `<div class="list-card pin-list">${P.items.map(p => `<div class="list-row">${pinGlyph(p)}
           <div class="person-main"><strong>${esc(p.label)}</strong><span class="small muted">${esc(p.note || coords(p))}</span></div>
-          <div class="row-actions"><button class="btn btn-secondary btn-sm" data-pin-locate="${esc(p.id)}">Show</button></div></div>`).join('')}</div>`
+          <div class="row-actions">${B.configured ? `<button class="icon-btn" data-pin-share="${esc(p.id)}" aria-label="Send ${esc(p.label)} to a chat" title="Send to a chat">${icon('send', 'icon-sm')}</button>` : ''}<button class="btn btn-secondary btn-sm" data-pin-locate="${esc(p.id)}">Show</button></div></div>`).join('')}</div>`
         : `<p class="muted">No pins yet. Use <strong>Add pin</strong> and tap the map to mark your own places.</p>`}
       </div>`, d => {
       const imp = d.querySelector('#pinImport');
@@ -143,6 +155,8 @@
     const mv = e.target.closest('[data-pin-move]');
     const dl = e.target.closest('[data-pin-del]');
     const lc = e.target.closest('[data-pin-locate]');
+    const sh = e.target.closest('[data-pin-share]');
+    if (sh) { const p = P.byId(sh.dataset.pinShare); if (p && X.social) X.social.sharePin(p); return; }
     if (ed) UI.form(P.byId(ed.dataset.pinEdit), saved => { H.render(); H.focus(saved); });
     else if (mv) {
       const p = P.byId(mv.dataset.pinMove);

@@ -131,7 +131,7 @@
       case 'explore': filtersFromQuery(query); view = viewExplore; break;
       case 'eat': X.F = { ...X.defaultFilters(), cat: 'eat' }; return go('#/explore?cat=eat');
       case 'things': X.F = { ...X.defaultFilters(), cat: 'things' }; return go('#/explore?cat=things');
-      case 'map': filtersFromQuery(query); view = () => { viewMap(query.get('focus')); if (query.get('pin')) { syncUrl('/map'); requestAnimationFrame(() => startAddPin()); } }; break;
+      case 'map': filtersFromQuery(query); view = () => { viewMap(query.get('focus'), sharedPinFrom(query)); if (query.get('pin')) { syncUrl('/map'); requestAnimationFrame(() => startAddPin()); } }; break;
       case 'place': view = () => viewPlace(+seg[1]); break;
       case 'deals': view = () => viewDeals(query.get('type') || 'all'); break;
       case 'deal': view = () => viewDeal(seg[1]); break;
@@ -194,6 +194,7 @@
     $$('.js-search').forEach(i => { if (document.activeElement !== i) i.value = X.F.q; });
     $$('.search-clear').forEach(b => { b.hidden = !X.F.q; });
     document.title = (main.dataset.title ? main.dataset.title + ' · ' : '') + 'explora';
+    if (X.adminNotify) X.adminNotify.paint();
   }
   function roleBadges(u) {
     return (u.role === 'admin' ? `<span class="badge badge-role">${icon('shield', 'icon-sm')}Admin</span>` : '')
@@ -210,8 +211,8 @@
       <a href="#/companion">${icon('sparkle')} Companion closet</a>
       <a href="#/friends">${icon('users')} Friends</a>
       <a href="#/chats">${icon('chat')} Chats</a>
-      <a href="#/merchant">${icon('bag')} ${B.merchant ? 'Merchant dashboard' : 'For merchants'}</a>
-      ${u.role === 'admin' ? `<a href="#/admin">${icon('shield')} Admin</a>` : ''}
+      <a href="#/merchant">${icon('bag')} ${B.merchant ? 'Vendor dashboard' : 'Become a vendor'}</a>
+      ${u.role === 'admin' ? `<a href="#/admin" class="menu-admin">${icon('shield')} Admin${X.adminNotify ? X.adminNotify.badge('total') : ''}</a>` : ''}
       <a href="#/account">${icon('user')} Account</a>`;
   }
   function closeMenus() {
@@ -235,7 +236,7 @@
         <hr>
         <a href="#/map">${icon('map')} Map</a>
         ${u ? '' : `<a href="#/scan">${icon('scan')} Scan to check in</a><a href="#/spin">${icon('wheel')} Spin the wheel</a>`}
-        ${u ? accountLinks(u) : `<a href="#/saved">${icon('heart')} Saved Places</a><a href="#/wallet">${icon('wallet')} Wallet</a><a href="#/passport">${icon('passport')} Passport</a><a href="#/merchant">${icon('bag')} For merchants</a>`}
+        ${u ? accountLinks(u) : `<a href="#/saved">${icon('heart')} Saved Places</a><a href="#/wallet">${icon('wallet')} Wallet</a><a href="#/passport">${icon('passport')} Passport</a><a href="#/merchant">${icon('bag')} Become a vendor</a>`}
         <hr>
         ${u ? `<p class="small muted" style="padding:0 12px">Signed in as <strong>${esc(u.name)}</strong></p>
                <button class="drawer-link" data-action="signout">${icon('logout')} Sign out</button>`
@@ -303,6 +304,10 @@
     else if (act === 'copy') copyCode(a.dataset.code);
     else if (act === 'spin') go('#/spin?from=results');
     else if (act === 'add-pin') startAddPin();
+    else if (act === 'save-shared' && sharedPin) {
+      const sp = sharedPin;
+      X.pinsUI.form({ lat: sp.lat, lng: sp.lng, label: sp.label, icon: sp.icon, color: sp.color }, saved => { sharedPin = null; syncUrl('/map'); X.pinsUI.host.render(); X.pinsUI.host.focus(saved); });
+    }
     else if (act === 'my-pins') X.pinsUI.list();
     else if (act === 'cancel-pin') stopAddPin();
     else if (act === 'drop-centre') { if (mapCtl) mapCtl.dropAtCentre(); }
@@ -362,11 +367,11 @@
     const off = p.offers[0];
     const reason = o.reason ? X.reasonFor(p) : '';
     const promo = o.promo;
-    return `<article class="card pcard${promo ? ' sponsored' : ''}">
-      <a class="pcard-link" href="#/place/${p.id}" aria-label="${esc(p.name)}, ${esc(X.CAT_LABEL[p.cat])} in ${esc(p.area)}${promo ? ' (sponsored)' : ''}" ${promo ? `data-promo="${esc(promo.id)}"` : ''}></a>
+    return `<article class="card pcard${promo ? ' sponsored' : ''}${p.soon ? ' soon' : ''}">
+      <a class="pcard-link" href="#/place/${p.id}" aria-label="${esc(p.name)}, ${esc(X.CAT_LABEL[p.cat])} in ${esc(p.area)}${p.soon ? ' (coming soon to Explora)' : ''}${promo ? ' (sponsored)' : ''}" ${promo ? `data-promo="${esc(promo.id)}"` : ''}></a>
       <div class="pcard-media">
         <img src="${p.photo}" alt="" loading="lazy" decoding="async">
-        ${off ? dealBadge(off) : ''}${promo ? '<span class="badge badge-sponsored">Sponsored</span>' : ''}
+        ${p.soon ? `<span class="badge badge-soon">${icon('clock', 'icon-sm')}Coming soon</span>` : off ? dealBadge(off) : ''}${promo ? '<span class="badge badge-sponsored">Sponsored</span>' : ''}
         <span class="photo-label">Illustrative photo</span>
       </div>
       ${saveBtn(p)}
@@ -547,6 +552,13 @@
         </div>
         <div id="homeResults"></div>
       </section>
+
+      ${X.backend.merchant ? '' : `<section class="vendor-band" aria-labelledby="vendorTitle">
+        <div class="vendor-band-icon">${icon('bag')}</div>
+        <div><h2 id="vendorTitle">Run a café, restaurant or shop in Sunway?</h2>
+          <p>Become an Explora vendor: post student deals, check in vouchers at your counter and give out Passport stamps. Live now at Sunway Pyramid, Sunway Square, Sunway Geo Avenue and Monash.</p></div>
+        <a class="btn btn-primary" href="#/merchant">Become a vendor ${icon('right', 'icon-sm')}</a>
+      </section>`}
     </div>`;
     refreshResults = renderHomeResults;
     renderHomeResults();
@@ -730,11 +742,22 @@
   // MAP
   // ==================================================================
   let mapSelected = null;
-  function viewMap(focusId) {
+  let sharedPin = null; // a pin a friend sent in chat: #/map?at=lat,lng&label=…&icon=…&color=…
+  function sharedPinFrom(q) {
+    const at = (q.get('at') || '').split(',').map(Number);
+    if (at.length !== 2 || !at.every(Number.isFinite)) return null;
+    const [lat, lng] = at;
+    if (lat < 2.9 || lat > 3.25 || lng < 101.45 || lng > 101.75) return null;
+    const icon = X.PIN_ICON[q.get('icon')] ? q.get('icon') : 'star';
+    const color = X.PIN_COLOR[q.get('color')] ? q.get('color') : 'orange';
+    return { lat, lng, icon, color, label: String(q.get('label') || 'Shared pin').trim().slice(0, 40) || 'Shared pin' };
+  }
+  X.sharedPinLink = p => `#/map?at=${(+p.lat).toFixed(6)},${(+p.lng).toFixed(6)}&label=${encodeURIComponent(p.label)}&icon=${encodeURIComponent(p.icon || 'star')}&color=${encodeURIComponent(p.color || 'orange')}`;
+  function viewMap(focusId, shared) {
     main.dataset.title = 'Map';
     main.innerHTML = `<div class="container">
       <div class="page-head">
-        <div><h1>Map</h1><p class="map-intro">Monash University Malaysia is the reference point. Search and filters match the list view.</p></div>
+        <div><h1>Map</h1><p class="map-intro">Explora is live at <strong>Sunway Pyramid</strong>, <strong>Sunway Square</strong>, <strong>Sunway Geo Avenue</strong> and <strong>Monash</strong>. Grey places are coming soon.</p></div>
         <div class="segmented" role="group" aria-label="View">
           <a href="#/explore?${filtersToQuery()}" id="toList">${icon('grid', 'icon-sm')} List</a>
           <a href="#/map" aria-current="page">${icon('map', 'icon-sm')} Map</a>
@@ -766,9 +789,11 @@
         </aside>
       </div></div>`;
     mapSelected = null;
+    sharedPin = shared || null;
     mapCtl = X.createMap($('#mapWrap'), {
       getPlaces: () => X.results(),
       getPins: () => X.pins.items,
+      getShared: () => sharedPin,
       onSelect: key => { mapSelected = key; renderPreview(key); renderMapList(); },
     });
     X.pinsUI.host = {
@@ -782,8 +807,11 @@
     refreshResults = () => { if (current.path !== '/map') return; mapCtl.render(); renderMapList(); renderMapChrome(); };
     renderMapList();
     renderMapChrome();
-    if (focusId && X.byId[+focusId]) {
+    if (sharedPin) {
+      requestAnimationFrame(() => requestAnimationFrame(() => { if (!mapCtl) return; mapSelected = 'shared'; mapCtl.focusPoint(sharedPin.lat, sharedPin.lng, 'shared'); renderPreview('shared'); }));
+    } else if (focusId && X.byId[+focusId]) {
       const p = X.byId[+focusId];
+      if (!X.MAP.inBounds(p.lat, p.lng)) toast(`${p.name} is outside the area Explora covers for now. Coming soon!`, { icon: 'info' });
       // make sure the focused place is visible with the current filters
       if (!X.matches(p)) { X.F = X.defaultFilters(); syncUrl('/map'); mapCtl.render(); renderMapList(); renderMapChrome(); }
       requestAnimationFrame(() => requestAnimationFrame(() => { mapCtl.focusPlace(p); mapSelected = p.approx ? 'm' + p.area : 'p' + p.id; renderPreview(mapSelected); renderMapList(); }));
@@ -827,9 +855,9 @@
     const res = X.results();
     $('#mapCount').textContent = `${res.length} place${res.length === 1 ? '' : 's'}`;
     $('#mapList').innerHTML = res.length ? res.slice(0, 150).map(p => `
-      <button data-locate="${p.id}" class="${mapSelected === 'p' + p.id ? 'sel' : ''}">
+      <button data-locate="${p.id}" class="${mapSelected === 'p' + p.id ? 'sel' : ''}${p.soon ? ' soon' : ''}">
         <img src="${p.photo}" alt="" loading="lazy">
-        <span><span class="nm">${esc(p.name)}</span><br><span class="sb">${esc(X.CAT_LABEL[p.cat])} · ${p.walk} min walk${p.offers.length ? ' · ' + esc(p.offers[0].badge) : ''}</span></span>
+        <span><span class="nm">${esc(p.name)}</span><br><span class="sb">${p.soon ? '<span class="soon-text">Coming soon</span> · ' : ''}${esc(X.CAT_LABEL[p.cat])} · ${p.walk} min walk${p.offers.length ? ' · ' + esc(p.offers[0].badge) : ''}</span></span>
         ${store.isSaved(p.id) ? `<span class="saved-mark" aria-label="Saved">${icon('heart', 'fill')}</span>` : '<span></span>'}
       </button>`).join('') + (res.length > 150 ? `<p class="small muted" style="padding:8px">Showing the first 150. Narrow the filters to see more.</p>` : '')
       : `<div class="empty" style="padding:24px"><p>No places match. </p><button class="btn btn-secondary btn-sm" data-action="clear-filters">Clear filters</button></div>`;
@@ -838,6 +866,7 @@
     const b = e.target.closest('[data-locate]');
     if (!b || !mapCtl) return;
     const p = X.byId[+b.dataset.locate];
+    if (!X.MAP.inBounds(p.lat, p.lng)) toast(`${p.name} is outside the area Explora covers for now. Coming soon!`, { icon: 'info' });
     mapCtl.focusPlace(p);
     mapSelected = 'p' + p.id;
     renderPreview('p' + p.id, p);
@@ -852,10 +881,11 @@
     if (forcePlace || key[0] === 'p') {
       const p = forcePlace || X.byId[+key.slice(1)];
       const o = p.offers[0];
-      html = `<div class="preview-top"><img src="${p.photo}" alt="">
+      html = `<div class="preview-top${p.soon ? ' soon' : ''}"><img src="${p.photo}" alt="">
           <div><h3 style="font-size:16px">${esc(p.name)}</h3><div class="small muted">${esc(X.CAT_LABEL[p.cat])} · ${esc(p.area)}${p.approx ? ' (mall location)' : ''}</div>
           <div class="meta-row" style="margin-top:4px"><span>${icon('walk')}${p.walk} min walk · ${X.distText(p)}</span></div></div>${close}</div>
-        <div class="small">${o ? `${dealBadge(o)} <span style="margin-left:6px">${esc(o.title)}</span>` : '<span class="muted">No current student offer</span>'}</div>
+        ${p.soon ? `<div class="soon-note">${icon('clock', 'icon-sm')}<span><strong>Coming soon.</strong> Explora isn't live here yet: deals and check-ins start at Pyramid, Square, Geo and Monash.</span></div>`
+          : `<div class="small">${o ? `${dealBadge(o)} <span style="margin-left:6px">${esc(o.title)}</span>` : '<span class="muted">No current student offer</span>'}</div>`}
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn btn-primary btn-sm" href="#/place/${p.id}">View details ${icon('right', 'icon-sm')}</a>
           ${saveBtn(p, 'btn btn-secondary btn-sm save-toggle').replace(`${icon('heart')}</button>`, `${icon('heart')} ${store.isSaved(p.id) ? 'Saved' : 'Save'}</button>`)}
@@ -867,6 +897,9 @@
       html = `<div class="preview-top" style="grid-template-columns:1fr auto"><div><h3 style="font-size:16px">${esc(area)}</h3>
           <div class="small muted">${list.length} matching places · about ${list[0] ? list[0].walk : '?'} min walk. Shops are pinned at the mall entrance.</div></div>${close}</div>
         <div class="cluster">${list.map(p => `<button class="chip ${store.isSaved(p.id) ? 'on' : ''}" data-pick="${p.id}">${store.isSaved(p.id) ? icon('heart', 'fill') : ''}${esc(p.name)}${p.offers.length ? ' · ' + esc(p.offers[0].badge) : ''}</button>`).join('')}</div>`;
+    } else if (key === 'shared') {
+      if (!sharedPin) return void (box.innerHTML = '');
+      html = X.pinsUI.sharedPreview(sharedPin);
     } else if (key[0] === 'u') {
       html = X.pinsUI.preview(key.slice(1));
       if (!html) return void (box.innerHTML = '');
@@ -876,7 +909,7 @@
     } else if (key[0] === 'b') {
       const b = X.MAP.BRT[+key.slice(1)];
       html = `<div class="preview-top" style="grid-template-columns:1fr auto"><div><h3 style="font-size:16px">${esc(b.name)}</h3>
-        <div class="small muted">BRT Sunway Line station. Position is approximate on this schematic map.</div></div>${close}</div>
+        <div class="small muted">BRT Sunway Line station (elevated bus line).</div></div>${close}</div>
         <a class="link" href="#/guide/getting-around">Getting around guide ${icon('right', 'icon-sm')}</a>`;
     }
     box.innerHTML = `<div class="card preview" role="region" aria-label="Selected place">${html}</div>`;
@@ -911,6 +944,7 @@
               </div>
             </div>
           </div>
+          ${p.soon ? `<div class="soon-note soon-banner">${icon('clock')}<span><strong>Coming soon to Explora.</strong> We're live at Sunway Pyramid, Sunway Square, Sunway Geo Avenue and Monash first. Deals, check-ins and Passport stamps for ${esc(p.name)} will come later. You can still save it and get directions.</span></div>` : ''}
           <div class="detail-actions">
             ${saveBtn(p, 'btn btn-secondary save-toggle').replace(`${icon('heart')}</button>`, `${icon('heart')} ${saved ? 'Saved' : 'Save'}</button>`)}
             <a class="btn btn-primary" href="${p.mapsUrl}" target="_blank" rel="noopener">${icon('route')} Directions</a>
@@ -1273,6 +1307,7 @@
       : mode === 'forgot' ? "Enter your account email and we'll send you a link to choose a new password."
       : mode === 'signin' ? 'Get student deals, keep your vouchers and saved places in one account.'
       : 'Create a free account to get deals and keep your saved places.';
+    const asVendor = mode === 'signup' && (query.get('as') === 'vendor' || next === '/merchant');
     const google = X.backend.googleAuth && mode !== 'forgot'
       ? `<div class="divider">or</div><button class="btn btn-secondary btn-block" id="googleBtn" type="button">${icon('user')} Continue with Google</button>` : '';
 
@@ -1281,6 +1316,11 @@
         <h1>${mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create your account' : 'Forgot your password?'}</h1>
         <p class="muted" style="margin-top:6px">${context}</p>
         <form id="authForm" novalidate>
+          ${mode === 'signup' ? `<fieldset class="acct-type"><legend>I'm signing up as</legend>
+            <label class="acct-opt"><input type="radio" name="as" value="student" ${asVendor ? '' : 'checked'}><span>${icon('user')}<strong>A student</strong><small>Deals, Passport stamps, friends</small></span></label>
+            <label class="acct-opt"><input type="radio" name="as" value="vendor" ${asVendor ? 'checked' : ''}><span>${icon('bag')}<strong>A vendor</strong><small>List my store and student deals</small></span></label>
+          </fieldset>
+          <p class="small muted vendor-hint" ${asVendor ? '' : 'hidden'}>After you create your account, you'll fill in your store details. The Explora team checks every vendor before it goes live.</p>` : ''}
           ${mode === 'signup' ? `<div class="field"><label for="f-name">Full name</label><input id="f-name" name="name" autocomplete="name" required maxlength="80"><span class="err" id="e-name"></span></div>` : ''}
           <div class="field"><label for="f-email">Email</label><input id="f-email" name="email" type="email" autocomplete="email" inputmode="email" required placeholder="you@student.monash.edu"><span class="err" id="e-email"></span>
             ${mode === 'signup' ? `<span class="hint">Sign up with your <strong>@student.monash.edu</strong> email to get the Verified Student badge once you confirm it. Any email works for a normal account.</span>` : ''}</div>
@@ -1294,9 +1334,10 @@
         ${mode === 'forgot' ? `<p class="small" style="margin-top:18px;text-align:center"><a class="link" href="#/signin">Back to sign in</a></p>`
           : `<p class="small" style="margin-top:18px;text-align:center">${mode === 'signin' ? 'New to Explora?' : 'Already have an account?'}
           <a class="link" href="#/${other}?next=${encodeURIComponent(next)}${reason ? '&reason=' + reason : ''}">${mode === 'signin' ? 'Create an account' : 'Sign in'}</a></p>`}
-        ${mode === 'signup' ? `<p class="small muted" style="margin-top:10px;text-align:center">Running a café or shop? Create an account first, then apply on the <a class="link" href="#/merchant">For merchants</a> page.</p>` : ''}
+        ${mode === 'signin' ? `<p class="small muted" style="margin-top:10px;text-align:center">Own a café, restaurant or shop in Sunway? <a class="link" href="#/signup?as=vendor&next=${encodeURIComponent('/merchant')}">Register as a vendor</a></p>` : ''}
       </div></div>`;
     $('#f-' + (mode === 'signup' ? 'name' : 'email')).focus();
+    document.querySelectorAll('input[name="as"]').forEach(r => r.addEventListener('change', () => { if (r.checked) $('.vendor-hint').hidden = r.value !== 'vendor'; }));
     const gb = $('#googleBtn');
     if (gb) gb.addEventListener('click', () => { store.setPending(store.peekPending()); X.backend.signInWithGoogle().catch(e => toast(e.message, { icon: 'info' })); });
     $('#authForm').addEventListener('submit', async e => {
@@ -1317,18 +1358,21 @@
           toast('Welcome back!', { icon: 'user' });
           finishAuth(next);
         } else if (mode === 'signup') {
+          const vendor = fd.get('as') === 'vendor';
+          const dest = vendor ? '/merchant' : next;
+          store.setVendorIntent(vendor);
           const r = await X.backend.signUp({ name: name.trim(), email, password: pw });
           if (r.needsConfirm) {
             main.innerHTML = `<div class="container"><div class="card auth" style="text-align:center">
               <div class="empty-icon" style="margin:0 auto">${icon('check')}</div>
               <h1 style="margin-top:12px">Check your inbox</h1>
-              <p class="muted" style="margin-top:8px">We sent a confirmation link to <strong>${esc(email)}</strong>. Open it on this device to finish creating your account, then sign in.</p>
+              <p class="muted" style="margin-top:8px">We sent a confirmation link to <strong>${esc(email)}</strong>. Open it on this device to finish creating your account, then sign in${vendor ? ' and fill in your store details' : ''}.</p>
               <p class="small muted" style="margin-top:8px">Nothing after a few minutes? Check your spam or promotions folder.</p>
               <div class="actions-row" style="justify-content:center;margin-top:18px">
-                <a class="btn btn-secondary" href="#/signin?next=${encodeURIComponent(next)}">Go to sign in</a>
+                <a class="btn btn-secondary" href="#/signin?next=${encodeURIComponent(dest)}">Go to sign in</a>
                 <button class="btn btn-ghost" type="button" id="resendBtn">Resend email</button></div></div></div>`;
             $('#resendBtn').addEventListener('click', ev => resendConfirm(ev.currentTarget, email));
-          } else { toast('Account created. Welcome to Explora!', { icon: 'user' }); finishAuth(next); }
+          } else { toast(vendor ? 'Account created. Now tell us about your store.' : 'Account created. Welcome to Explora!', { icon: 'user' }); finishAuth(dest); }
         } else {
           await X.backend.sendReset(email);
           main.innerHTML = `<div class="container"><div class="card auth" style="text-align:center">

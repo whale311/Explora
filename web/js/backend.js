@@ -263,7 +263,9 @@
     B.settings = (s.data && s.data[0]) || null;
     B.promotions = promos.data || [];
     const merchants = (m.data || []).filter(x => x.status === 'approved');
-    X.setDeals(d.data || [], merchants);
+    // RLS also returns a vendor's own unreviewed deals and admins see every deal;
+    // the public catalogue shows approved ones only (no review_status: older database)
+    X.setDeals((d.data || []).filter(x => x.review_status == null || x.review_status === 'approved'), merchants);
     if (tips.data && tips.data.length) X.setGuides(tips.data);
     emit('catalog');
   };

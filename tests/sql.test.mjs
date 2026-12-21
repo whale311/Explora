@@ -77,7 +77,8 @@ await rpc(db, admin, 'admin_review_merchant', { p_merchant_id: m2row.id, p_appro
 
 const deal = await as(db, mer, tx => one(tx, `insert into public.deals (merchant_id, title, deal_price_rm, original_price_rm, coins_reward, cashback_pct, cashback_cap_rm, stock_limit)
   values ($1, 'RM5 lunch set', 5, 8, 20, 10, 3, 2) returning *`, [mrow.id]));
-ok('approved merchant creates a deal', !!deal && deal.is_demo === false);
+ok('approved merchant creates a deal', !!deal && deal.is_demo === false && deal.review_status === 'pending');
+await rpc(db, admin, 'admin_review_deal', { p_deal: deal.id, p_approve: true }); // see vendor.test.mjs
 await err('merchant cannot mark deal as demo', as(db, mer, tx => tx.query(`insert into public.deals (merchant_id, title, is_demo) values ($1, 'x deal', true)`, [mrow.id])), /permission denied/);
 await err('merchant cannot add deals to another store', as(db, mer2, tx => tx.query(`insert into public.deals (merchant_id, title) values ($1, 'Hijack')`, [mrow.id])), /row-level security/);
 const upd = await as(db, mer2, tx => tx.query(`update public.deals set deal_price_rm = 0 where id = $1`, [deal.id]));
@@ -161,6 +162,7 @@ ok('merchant stats count paid order and redemption', stats.deals[0].orders_paid 
 
 // ---------- free claim ----------
 const free = await as(db, mer, tx => one(tx, `insert into public.deals (merchant_id, title, deal_price_rm, coins_reward) values ($1, 'Free drink upgrade', 0, 5) returning id`, [mrow.id]));
+await rpc(db, admin, 'admin_review_deal', { p_deal: free.id, p_approve: true });
 const fo = await rpc(db, stu2, 'create_deal_order', { p_deal_id: free.id });
 ok('free deal is approved instantly', fo.status === 'approved' && Number(fo.amount_rm) === 0);
 ok('free deal voucher is in wallet', (await rpc(db, stu2, 'my_vouchers')).length === 1);

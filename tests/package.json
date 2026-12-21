@@ -8,7 +8,9 @@
     "test:features": "node features.test.mjs",
     "server": "node mock-supabase.mjs",
     "test:e2e": "node e2e.mjs",
-    "test:e2e-features": "node e2e-features.mjs"
+    "test:e2e-features": "node e2e-features.mjs",
+    "test:vendor": "node vendor.test.mjs",
+    "test:e2e-vendor": "node e2e-vendor.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3"

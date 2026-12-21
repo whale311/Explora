@@ -50,6 +50,10 @@
             <span class="count-dot" id="savedCount" hidden>0</span>
           </a>
           <a class="btn btn-primary btn-sm header-only header-scan" href="#/scan" title="Scan a store's QR to check in" aria-label="Scan to check in"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M7 12h10"/></svg><span class="header-scan-label">Scan</span></a>
+          <a class="icon-btn rel admin-btn" id="adminBtn" href="#/admin" aria-label="Admin" title="Admin: things waiting for you" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>
+            <span class="count-dot count-alert" id="adminCount" hidden>0</span>
+          </a>
           <a class="icon-btn rel" id="chatBtn" href="#/chats" aria-label="Chats" title="Chats" hidden>
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg>
             <span class="count-dot" id="chatCount" hidden>0</span>
@@ -89,13 +93,13 @@
           <li><a href="#/deals">Student Deals</a></li>
           <li><a href="#/map">Map</a></li>
           <li><a href="#/new">New to Sunway</a></li>
-          <li><a href="#/merchant">For merchants</a></li>
+          <li><a href="#/merchant">For vendors</a></li>
         </ul>
       </div>
       <div>
         <h4>Sources &amp; credits</h4>
         <ul>
-          <li>Place data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL)</li>
+          <li>Place and map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL)</li>
           <li>Mall tenant lists: sunwaysquare.com and sunwaysuperapp.com.my directories (Dec 2026)</li>
           <li>Illustrative photos from <a href="https://unsplash.com" target="_blank" rel="noopener">Unsplash</a>; they don't show the actual venues</li>
         </ul>
@@ -122,6 +126,7 @@
   <script src="vendor/qrcode.js"></script>
   <!-- Content (edit these files to change places and guides; deals live in the database) -->
   <script src="data/places.js"></script>
+  <script src="data/hubs.js"></script>
   <script src="data/curation.js"></script>
   <script src="data/photos.js"></script>
   <script src="data/offers.js"></script>

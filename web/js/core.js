@@ -86,6 +86,7 @@
     flag: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
     book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19V5M8 7h7"/>',
     userPlus: '<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>',
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   };
   X.iconPaths = P;
   X.icon = (name, cls = '') => `<svg class="icon ${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${P[name] || ''}</svg>`;
@@ -137,11 +138,47 @@
     if (lat > 3.0765 && lng >= 101.5925 && lng < 101.598) return 'SS12';
     if (lat < 3.0625) return 'USJ · Subang';
     if (lng >= 101.6085 && lat > 3.0735) return 'PJS 7 & 8';
-    if (lat >= 3.0700 && lat <= 3.0745 && lng >= 101.6035 && lng <= 101.612) return 'Sunway Pyramid';
+    if (lat >= 3.0700 && lat <= 3.0745 && lng >= 101.6035 && lng <= 101.612) return 'Bandar Sunway'; // around Pyramid, not inside it
     if (lng < 101.599) return 'SS13';
     return 'Bandar Sunway';
   }
-  X.AREAS = ['Bandar Sunway', 'Sunway Square Mall', 'Sunway Geo Avenue', 'Sunway Pyramid', 'SS15', 'SS12', 'SS13', 'SS16 · Empire', 'PJS 7 & 8', 'USJ · Subang'];
+  X.AREAS = ['Bandar Sunway', 'Sunway Square Mall', 'Sunway Geo Avenue', 'Sunway Pyramid', 'Monash University Malaysia', 'SS15', 'SS12', 'SS13', 'SS16 · Empire', 'PJS 7 & 8', 'USJ · Subang'];
+
+  // ------------------------------------------------------------------
+  // Live hubs (web/data/hubs.js, built from OpenStreetMap). Explora is live at
+  // Sunway Pyramid, Sunway Square, Sunway Geo Avenue and Monash; every other
+  // place is shown greyed out as "coming soon".
+  // ------------------------------------------------------------------
+  const HUB_DATA = window.EXPLORA_HUBS || { hubs: [], brt: [], bounds: null };
+  const HUB_AREA = { pyramid: 'Sunway Pyramid', square: 'Sunway Square Mall', geo: 'Sunway Geo Avenue', monash: 'Monash University Malaysia' };
+  X.HUBS = HUB_DATA.hubs.map(h => ({ ...h, area: HUB_AREA[h.id] || h.name }));
+  X.HUB = Object.fromEntries(X.HUBS.map(h => [h.id, h]));
+  X.LIVE_AREAS = X.HUBS.map(h => h.area);
+  X.HUB_BOUNDS = HUB_DATA.bounds;
+  X.HUB_BRT = HUB_DATA.brt || [];
+  const MPD = 111320; // metres per degree of latitude
+  function metresToPoly(lat, lng, poly) {
+    const kx = MPD * Math.cos(lat * Math.PI / 180);
+    let inside = false, best = Infinity;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [ay, ax] = poly[i], [by, bx] = poly[j];
+      if ((ay > lat) !== (by > lat) && lng < (bx - ax) * (lat - ay) / (by - ay) + ax) inside = !inside;
+      const px = (lng - ax) * kx, py = (lat - ay) * MPD, dx = (bx - ax) * kx, dy = (by - ay) * MPD;
+      const t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, Math.hypot(px - t * dx, py - t * dy));
+    }
+    return inside ? 0 : best;
+  }
+  X.hubAt = (lat, lng) => {
+    if (lat == null) return null;
+    const h = X.HUBS.find(h => h.polys.some(poly => metresToPoly(lat, lng, poly) <= h.buffer));
+    return h ? h.id : null;
+  };
+  const MONASH_LL = { lat: 3.0644, lng: 101.6006 };
+  X.kmBetween = (a, b) => {
+    const kx = MPD * Math.cos(((a.lat + b.lat) / 2) * Math.PI / 180);
+    return Math.hypot((a.lat - b.lat) * MPD, (a.lng - b.lng) * kx) / 1000;
+  };
 
   // ------------------------------------------------------------------
   // Search normalisation: synonyms + light stemming, used on both sides
@@ -194,18 +231,23 @@
     const tags = new Set(c.tags || []);
     const lateOSM = lateFromHours(raw.hours);
     if (lateOSM) tags.add('late');
-    const km = raw.km ?? 0;
+    // hub: mall shops are listed by mall; other places by their own position
+    const hub = raw.area === 'Sunway Square' ? 'square' : raw.area === 'Sunway Geo Avenue' ? 'geo' : X.hubAt(raw.lat, raw.lng);
+    let { lat, lng } = raw, km = raw.km ?? 0;
+    if (raw.approx && hub && X.HUB[hub]) { lat = X.HUB[hub].lat; lng = X.HUB[hub].lng; km = Math.round(X.kmBetween(MONASH_LL, { lat, lng }) * 100) / 100; }
     const p = {
       id: raw.id,
       name: raw.name,
       cat,
       csvCat: raw.cat,
-      area: areaOf(raw),
+      area: hub ? HUB_AREA[hub] : areaOf(raw),
+      hub,
+      soon: X.HUBS.length ? !hub : false,
       unit: raw.unit,
       address: raw.addr,
-      mapsUrl: raw.lat ? `https://www.google.com/maps/dir/?api=1&destination=${raw.lat},${raw.lng}&travelmode=walking` : raw.maps,
+      mapsUrl: lat ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=walking` : raw.maps,
       searchUrl: raw.maps,
-      lat: raw.lat, lng: raw.lng, approx: raw.approx,
+      lat, lng, approx: raw.approx,
       km,
       walk: Math.max(1, Math.round(km * 1000 / 80)),
       chain: raw.chain,
@@ -286,12 +328,13 @@
     X.offers = deals
       .filter(d => mById[d.merchant_id] && (!d.expires_at || Date.parse(d.expires_at) > now))
       .map(d => normDeal(d, mById[d.merchant_id]))
+      .filter(o => !(o.place && o.place.soon))
       .sort((a, b) => (a.demo - b.demo) || String(a.merchantName).localeCompare(b.merchantName));
     X.catalogLoaded = true;
     indexOffers();
   };
   // static previews from web/data/offers.js (only when there is no backend)
-  X.offers = backendConfigured ? [] : (window.EXPLORA_OFFERS || []).filter(o => X.byId[o.placeId]).map(o => {
+  X.offers = backendConfigured ? [] : (window.EXPLORA_OFFERS || []).filter(o => X.byId[o.placeId] && !X.byId[o.placeId].soon).map(o => {
     const p = X.byId[o.placeId];
     const cb = o.type === 'cashback';
     const d = normDeal({
@@ -366,7 +409,8 @@
     rating: p => (p.rating ?? -1) * 100 - p.km,
     price: p => (p.priceAvg != null ? 1000 - p.priceAvg : -1) * 10 - p.km,
   };
-  X.results = (F = X.F) => X.places.filter(p => X.matches(p, F)).sort((a, b) => SCORE[F.sort](b) - SCORE[F.sort](a));
+  // places where Explora is live come before "coming soon" ones
+  X.results = (F = X.F) => X.places.filter(p => X.matches(p, F)).sort((a, b) => (a.soon - b.soon) || SCORE[F.sort](b) - SCORE[F.sort](a));
   X.activeFilterCount = (F = X.F) => (F.cat !== 'all') + (F.price !== 'any') + (F.walk !== 'any') + (F.rating !== 'any') + F.deals + F.saved + F.tags.length;
 
   // ------------------------------------------------------------------
@@ -424,5 +468,8 @@
     setPending(p) { try { sessionStorage.setItem(K.pending, JSON.stringify(p)); } catch { } },
     takePending() { try { const v = JSON.parse(sessionStorage.getItem(K.pending) || 'null'); sessionStorage.removeItem(K.pending); return v; } catch { return null; } },
     peekPending() { try { return JSON.parse(sessionStorage.getItem(K.pending) || 'null'); } catch { return null; } },
+    // signed up as a vendor: open the vendor form after the first sign-in (survives the email-confirmation round trip)
+    setVendorIntent(on) { LS.set('explora.vendorIntent', !!on); },
+    vendorIntent() { return LS.get('explora.vendorIntent', false) === true; },
   };
 })();

@@ -46,7 +46,8 @@ const signOut = async () => { await c.eval(`await X.backend.signOut(); return tr
 await c.goto(B); await c.sleep(1500);
 
 // ---------------- guest ----------------
-check('guest: deals load from database', await c.eval(`return X.offers.length`) === 15);
+// 15 seeded preview deals; the ones at "coming soon" places (outside the four live hubs) are hidden
+check('guest: deals load from database', await c.eval(`return X.offers.length === 8 && X.offers.every(o => !o.place || !o.place.soon)`));
 await go('#/deal/' + await c.eval(`return X.offers[0].id`));
 check('guest: preview deal cannot be bought', await c.eval(`return !!document.querySelector('main button[disabled]') && !document.querySelector('[data-action="buy"]')`));
 
@@ -58,7 +59,7 @@ await signOut();
 // ---------------- merchant applies ----------------
 check('merchant: sign up', await signUp('Mia Owner', 'owner@cafe.test', 'merchantpass1'));
 await go('#/merchant');
-const placeLabel = await c.eval(`const p = X.byId[33]; return p.name + ' · ' + p.area`);
+const placeLabel = await c.eval(`const p = X.places.find(p => p.name === 'Din Tai Fung' && p.hub === 'pyramid'); return p.name + ' · ' + p.area`);
 await fill('#f-place', placeLabel);
 await fill('#f-name', 'Mia Café'); await fill('#f-cname', 'Mia'); await fill('#f-phone', '+60123456789');
 await submit('#applyForm');
@@ -86,6 +87,22 @@ await fill('#f-title', 'Free drink upgrade'); await fill('#f-price', '0'); await
 await submit('#dealForm');
 check('merchant: free deal created', await waitFor(`document.querySelector('#mBody')?.textContent.includes('Free drink upgrade')`));
 await fill('#f-title', ''); // no-op if dialog closed
+check('merchant: new deals wait for review', await waitFor(`(document.querySelector('#mBody')?.textContent.match(/Waiting for review/g) || []).length === 2`));
+await c.eval(`await X.backend.loadPublic(); return true`);
+check('merchant: unreviewed deals are not public yet', await c.eval(`return !X.offers.some(o => o.title === 'RM5 lunch set')`));
+await signOut();
+
+// ---------------- admin reviews the deals ----------------
+check('admin: sign in for deal review', await signIn('admin@explora.test', 'adminpass1'));
+check('admin: header bell shows 2 waiting', await waitFor(`!document.querySelector('#adminBtn').hidden && document.querySelector('#adminCount').textContent === '2' && !document.querySelector('#adminCount').hidden`));
+await go('#/admin?tab=deals', 1500);
+check('admin: Deal review tab has a badge', await waitFor(`document.querySelector('nav [href="#/admin?tab=deals"] .count-pill')?.textContent === '2'`));
+check('admin: both deals listed', await waitFor(`document.querySelectorAll('[data-deal-ok]').length === 2`));
+await click('[data-deal-ok]');
+await waitFor(`document.querySelectorAll('[data-deal-ok]').length === 1`);
+await click('[data-deal-ok]');
+check('admin: deals approved, queue empty', await waitFor(`document.querySelector('#aBody')?.textContent.includes('No deals waiting')`));
+check('admin: bell cleared', await waitFor(`document.querySelector('#adminCount').hidden`));
 await signOut();
 
 // ---------------- student buys as guest -> sign up -> back to deal ----------------

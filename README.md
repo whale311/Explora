@@ -7,9 +7,10 @@ A guide to food, drinks, student deals and things to do around Bandar Sunway, fo
   - collect stamps for Passport rewards and finish weekly quests that reset every Monday;
   - dress up a pixel companion with cosmetics bought with coins;
   - add friends by username, chat one-to-one or in groups, and share places;
-  - drop their own private pins on the map, and spin a wheel for a random place.
-- **Merchants** apply to join, post deals, check in vouchers at the counter, show a one-time check-in QR, and buy featured banners or sponsored cards.
-- **Admins** check payments against receipts, approve merchants, manage the payment QR code, watch revenue and review reported chat messages.
+  - drop their own private pins on the map, send a pin to a friend or group chat, and spin a wheel for a random place.
+- **Explora is live at four hubs:** Sunway Pyramid, Sunway Square, Sunway Geo Avenue and Monash. Places elsewhere are shown in grey as *Coming soon* and can't be bought from.
+- **Vendors (merchants)** register from the sign-up page ("I'm a vendor") or **For vendors** in the footer, apply to join, post deals (each new or edited deal waits for admin review before students see it), check in vouchers at the counter, show a one-time check-in QR, and buy featured banners or sponsored cards.
+- **Admins** get a bell with a red count of everything waiting (payments to verify, vendors, deals to review, reports) and a pop-up when a new payment arrives. They check payments against receipts, approve vendors and their deals, manage the payment QR code, watch revenue and review reported chat messages.
 
 Payments are manual for now. The buyer scans a DuitNow QR code, pays, and uploads a receipt. An admin approves it, and only then does the voucher or promotion unlock.
 
@@ -81,9 +82,10 @@ The browser only ever has the **anon (publishable) key**. That key can do only w
    4. `supabase/migrations/20261219000400_storage.sql`
    5. `supabase/seed.sql`
    6. `supabase/migrations/20261220000100_features.sql` (Passport, check-ins, weekly quests, cosmetics, friends and chat, map pins)
+   7. `supabase/migrations/20261222000100_vendor_review.sql` (deal review, admin notification counts)
 
    Paste and run each file as a whole: the SQL Editor runs it as one transaction, so if it fails nothing changes and you can fix the problem and run it again.
-   **Already set up?** Run only file 6, once.
+   **Already set up?** Run only the files you have not run yet (file 7 for this update), once each. Existing deals stay live; only new or edited vendor deals go to review.
 
    With the Supabase CLI, use `supabase link` then `supabase db push`, and run `seed.sql` in the SQL Editor.
 3. Under **Authentication**:
@@ -168,7 +170,7 @@ Free deals skip payment and go straight to the wallet. A buyer can have at most 
 - **Preview deals** are the 15 sample offers from `offers.js`. No store has agreed to them, so they are marked *Preview* and **cannot be bought or claimed**. When a store's real application is approved, its preview deal is hidden.
 - **Cashback** is recorded as credit in the student's wallet. Nothing pays it out yet, so decide how (and whether) it will be paid before promising it.
 - **Prices, ratings and practical tags** (halal, Wi-Fi and so on) exist for about 60 curated places and are **not verified**.
-- **Map** is a schematic SVG, so no API key is needed. Mall shops are pinned at their mall, and walking times are straight-line estimates.
+- **Map** is drawn from OpenStreetMap data (roads, buildings, water, parks) as an SVG, so no API key is needed. It covers Bandar Sunway only. Mall shops are pinned at their mall, and walking times are straight-line estimates. Rebuild it with `node .idea/scripts/build_map_geo.mjs` (reads `.idea/data/raw/osm_sunway.json`, writes `web/data/mapgeo.js` and `web/data/hubs.js`). To open a new hub, add its outline in that script.
 - **Photos** are illustrative Unsplash photos and don't show the actual venues. The site labels them.
 - **Check-in cashback** is set by each merchant (0–30% of the bill, with their own cap) and is limited to RM20 per check-in. Like voucher cashback, it is wallet credit only.
 - **Scanning with the camera** needs HTTPS (or `localhost`) and camera permission. Students can always type the 6-character code instead.
@@ -182,12 +184,14 @@ cd tests
 npm install
 npm run test:db        # 97 database and security checks
 npm run test:features  # 130 checks: check-ins, Passport, quests, friends, chat, pins
+npm run test:vendor    # 39 checks: deal review, admin counts
 npm run server         # in a second terminal: local stand-in on http://127.0.0.1:8780
-npm run test:e2e       # 70 checks driving Chrome through every role
+npm run test:e2e       # 78 checks driving Chrome through every role
 npm run test:e2e-features  # 70 checks for the new features in Chrome, incl. phone widths
+npm run test:e2e-vendor    # 60 checks: map, vendor sign-up, deal review, admin alerts, pin sharing
 ```
 
-The browser tests need Google Chrome. Set `CHROME_PATH` if Chrome is not in the usual place. Restart the server before each `test:e2e` run, because it creates fixed accounts. `test:e2e-features` uses new accounts each time.
+The browser tests need Google Chrome. Set `CHROME_PATH` if Chrome is not in the usual place. Restart the server before each `test:e2e` run, because it creates fixed accounts. `test:e2e-features` and `test:e2e-vendor` use new accounts each time.
 
 ## Rebuild the place data
 

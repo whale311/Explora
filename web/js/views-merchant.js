@@ -17,23 +17,43 @@
     pending_payment: ['Awaiting payment', 'st-wait'], pending_verification: ['Pending verification', 'st-pending'],
     active: ['Active', 'st-ok'], rejected: ['Payment rejected', 'st-bad'], expired: ['Ended', 'st-muted'], cancelled: ['Cancelled', 'st-muted'],
   };
+  // review state of a deal, as the vendor sees it
+  function dealState(d) {
+    if (d.review_status === 'pending') return '<span class="status st-pending">Waiting for review</span>';
+    if (d.review_status === 'rejected') return '<span class="status st-bad">Not approved</span>';
+    return d.is_active ? '<span class="status st-ok">Live</span>' : '<span class="status st-muted">Paused</span>';
+  }
   const TABS = [['overview', 'Overview'], ['deals', 'Deals'], ['redeem', 'Check in voucher'], ['checkin', 'Check-in QR'], ['promotions', 'Promotions'], ['billing', 'Billing'], ['profile', 'Store profile']];
 
   R.merchant = (seg, q) => {
     const U = ui();
-    U.title('For merchants');
+    U.title('For vendors');
     U.setRefresh(() => U.rerender());
     const u = X.store.user();
     if (!u || !B.configured) {
-      U.main.innerHTML = `<div class="container">${intro()}${U.signInPrompt('Sign in to continue', 'Create a free account first, then apply to list your store.', '/merchant')}</div>`;
+      U.main.innerHTML = `<div class="container">${intro()}
+        ${B.configured ? `<div class="vendor-landing">
+          <ol class="vendor-steps">
+            <li><span class="step-n">1</span><div><strong>Create your vendor account</strong><p class="small muted">Use your work email. It takes a minute.</p></div></li>
+            <li><span class="step-n">2</span><div><strong>Tell us about your store</strong><p class="small muted">Name, area and a contact number. Only the Explora team sees your contact details.</p></div></li>
+            <li><span class="step-n">3</span><div><strong>We verify you</strong><p class="small muted">The team checks every vendor, usually within a day.</p></div></li>
+            <li><span class="step-n">4</span><div><strong>Create student deals</strong><p class="small muted">Each new deal is checked by the team before students see it.</p></div></li>
+          </ol>
+          <div class="card pad vendor-cta">
+            <h2 class="h3">Become an Explora vendor</h2>
+            <p class="small muted">Live now at Sunway Pyramid, Sunway Square, Sunway Geo Avenue and Monash. Other areas: apply and we'll add you to the waitlist.</p>
+            <a class="btn btn-primary btn-block" href="#/signup?as=vendor&next=${encodeURIComponent('/merchant')}">${icon('bag')} Register as a vendor</a>
+            <a class="btn btn-secondary btn-block" style="margin-top:8px" href="#/signin?next=${encodeURIComponent('/merchant')}">I already have an account</a>
+          </div></div>` : U.signInPrompt('', '', '/merchant')}</div>`;
       return;
     }
+    if (X.store.vendorIntent()) X.store.setVendorIntent(false);
     const m = B.merchant;
     if (!m) return renderApply(null);
     if (m.status === 'pending') {
       U.main.innerHTML = `<div class="container narrow">${intro()}<div class="card pad"><div class="chips">${U.statusChip('pending', { pending: ['Under review', 'st-pending'] })}</div>
         <h2 style="margin-top:10px">Thanks, ${esc(m.name)} is under review</h2>
-        <p class="muted" style="margin-top:6px">The Explora team will check your details and may call the contact number you gave. You'll get dashboard access here once you're approved.</p></div></div>`;
+        <p class="muted" style="margin-top:6px">The Explora team will check your details and may call the contact number you gave. You'll get your vendor dashboard here once you're approved, and can then create student deals.</p></div></div>`;
       return;
     }
     if (m.status === 'rejected') return renderApply(m);
@@ -44,7 +64,7 @@
     const tab = TABS.some(t => t[0] === q.get('tab')) ? q.get('tab') : 'overview';
     U.title(m.name + ' · Merchant');
     U.main.innerHTML = `<div class="container">
-      <div class="page-head"><div><span class="eyebrow">Merchant dashboard</span><h1>${esc(m.name)}</h1><p>${esc(X.CAT_LABEL[m.category] || m.category)} · ${esc(m.zone)}</p></div>
+      <div class="page-head"><div><span class="eyebrow">Vendor dashboard</span><h1>${esc(m.name)}</h1><p>${esc(X.CAT_LABEL[m.category] || m.category)} · ${esc(m.zone)}</p></div>
         <div class="head-actions"><a class="btn btn-secondary" href="#/merchant?tab=checkin">${icon('stamp')} Show check-in QR</a><a class="btn btn-primary" href="#/merchant?tab=redeem">${icon('ticket')} Check in a voucher</a></div></div>
       <nav class="segmented tabs scroll-x" aria-label="Dashboard sections" style="margin-bottom:20px">
         ${TABS.map(([k, l]) => `<a href="#/merchant?tab=${k}" ${tab === k ? 'aria-current="page"' : ''}>${l}</a>`).join('')}
@@ -57,7 +77,7 @@
   };
 
   function intro() {
-    return `<div class="page-head"><div><span class="eyebrow">For merchants</span><h1>Reach Monash students near your store</h1>
+    return `<div class="page-head"><div><span class="eyebrow">For vendors</span><h1>Reach Monash students near your store</h1>
       <p>List student deals, check in vouchers at the counter, and buy featured spots on Explora.</p></div></div>`;
   }
 
@@ -66,19 +86,22 @@
   // ------------------------------------------------------------------
   function renderApply(prev) {
     const U = ui();
-    const placeOpts = X.places.map(p => `<option value="${esc(p.name)} · ${esc(p.area)}"></option>`).join('');
+    const placeOpts = X.places.filter(p => !p.soon).map(p => `<option value="${esc(p.name)} · ${esc(p.area)}"></option>`).join('');
+    const WAIT = 'Bandar Sunway';
+    const zones = [...X.LIVE_AREAS.map(a => [a, a]), [WAIT, 'Elsewhere in Sunway (waitlist)']];
     const prevPlace = prev && prev.place_id && X.byId[prev.place_id];
     U.main.innerHTML = `<div class="container narrow">${intro()}
       ${prev ? `<div class="note note-bad" style="margin-bottom:16px">${icon('info')}<span id="rejNote">Your last application was not approved.</span></div>` : ''}
       <form class="card pad" id="applyForm" novalidate>
-        <h2 class="h3">${prev ? 'Apply again' : 'Apply to join'}</h2>
+        <h2 class="h3">${prev ? 'Apply again' : 'Register your store'}</h2>
+        <p class="small muted">Explora is live at Sunway Pyramid, Sunway Square, Sunway Geo Avenue and Monash. Stores elsewhere can join the waitlist.</p>
         <div class="field"><label for="f-name">Store name</label><input id="f-name" maxlength="80" required value="${esc(prev ? prev.name : '')}"><span class="err" id="e-name"></span></div>
         <div class="field"><label for="f-place">Find your store in our directory <span class="muted">(optional)</span></label>
           <input id="f-place" list="placeList" autocomplete="off" placeholder="Start typing the store name" value="${prevPlace ? esc(prevPlace.name + ' · ' + prevPlace.area) : ''}"><datalist id="placeList">${placeOpts}</datalist>
           <span class="hint">Linking your listing shows your deals on your place page and the map.</span><span class="err" id="e-place"></span></div>
         <div class="grid-2">
           <div class="field"><label for="f-cat">Category</label><select id="f-cat" class="select">${Object.entries(X.CAT_LABEL).map(([k, l]) => `<option value="${k}" ${prev && prev.category === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-          <div class="field"><label for="f-zone">Area</label><select id="f-zone" class="select">${X.AREAS.map(a => `<option ${prev && prev.zone === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></div>
+          <div class="field"><label for="f-zone">Area</label><select id="f-zone" class="select">${zones.map(([v, l]) => `<option value="${esc(v)}" ${prev && prev.zone === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
         </div>
         <div class="field"><label for="f-addr">Address</label><input id="f-addr" maxlength="200" value="${esc(prev ? prev.address : '')}"></div>
         <div class="field"><label for="f-desc">Short description</label><textarea id="f-desc" maxlength="600" rows="3">${esc(prev ? prev.description : '')}</textarea></div>
@@ -101,7 +124,7 @@
     const placeInput = $('#f-place');
     placeInput.addEventListener('change', () => {
       const p = placeFromInput(placeInput.value);
-      if (p) { $('#f-cat').value = p.cat; $('#f-zone').value = X.AREAS.includes(p.area) ? p.area : 'Bandar Sunway'; if (!$('#f-name').value) $('#f-name').value = p.name; if (!$('#f-addr').value) $('#f-addr').value = p.unit ? `${p.area}, unit ${p.unit}` : (p.address || p.area); }
+      if (p) { $('#f-cat').value = p.cat; $('#f-zone').value = X.LIVE_AREAS.includes(p.area) ? p.area : WAIT; if (!$('#f-name').value) $('#f-name').value = p.name; if (!$('#f-addr').value) $('#f-addr').value = p.unit ? `${p.area}, unit ${p.unit}` : (p.address || p.area); }
     });
     $('#applyForm').addEventListener('submit', async e => {
       e.preventDefault();
@@ -121,6 +144,7 @@
           p_contact_name: $('#f-cname').value, p_contact_phone: $('#f-phone').value, p_business_reg_no: $('#f-reg').value,
         });
         await B.refreshMerchant();
+        X.store.setVendorIntent(false);
         U.toast('Application sent', { icon: 'check' });
         U.rerender();
       } catch (err) { U.busy(btn, false); U.formError(f, err.message); }
@@ -148,7 +172,7 @@
         <div class="detail" style="margin-top:22px">
           <section class="card pad"><h2 class="h3">Deals</h2>
             ${s.deals.length ? `<div class="table-wrap"><table class="table"><thead><tr><th scope="col">Deal</th><th scope="col">Status</th><th scope="col" class="num">Issued</th><th scope="col" class="num">Redeemed</th><th scope="col" class="num">Sales</th></tr></thead><tbody>
-              ${s.deals.map(d => `<tr><td>${esc(d.title)}</td><td>${d.is_active ? '<span class="status st-ok">Live</span>' : '<span class="status st-muted">Paused</span>'}</td><td class="num">${d.vouchers}</td><td class="num">${d.redeemed}</td><td class="num">${X.fmtRM(d.revenue_rm)}</td></tr>`).join('')}
+              ${s.deals.map(d => `<tr><td>${esc(d.title)}</td><td>${dealState(d)}</td><td class="num">${d.vouchers}</td><td class="num">${d.redeemed}</td><td class="num">${X.fmtRM(d.revenue_rm)}</td></tr>`).join('')}
               </tbody></table></div>` : `<p class="muted">No deals yet. <a class="link" href="#/merchant?tab=deals">Create your first deal</a>.</p>`}
           </section>
           <aside class="card pad"><h2 class="h3">Recent check-ins</h2>
@@ -165,15 +189,19 @@
   // ------------------------------------------------------------------
   function deals(m, show, fail) {
     B.select('deals', { where: q => q.eq('merchant_id', m.id).order('created_at', { ascending: false }) }).then(list => {
-      show(`<div class="section-head" style="margin-top:0"><div><h2>Your deals</h2><p>Paid vouchers are bought by QR transfer; set the price to 0 for a free voucher.</p></div>
+      const waiting = list.filter(d => d.review_status === 'pending').length, rejected = list.filter(d => d.review_status === 'rejected').length;
+      show(`<div class="section-head" style="margin-top:0"><div><h2>Your deals</h2><p>Paid vouchers are bought by QR transfer; set the price to 0 for a free voucher. The Explora team checks each new deal before students see it.</p></div>
           <button class="btn btn-primary" data-deal-new>${icon('plus')} New deal</button></div>
+        ${waiting || rejected ? `<div class="note ${rejected ? 'note-bad' : ''}" style="margin-bottom:14px">${icon('info')}<span>${waiting ? `${waiting} deal${waiting === 1 ? ' is' : 's are'} waiting for review.` : ''}${rejected ? ` ${rejected} deal${rejected === 1 ? ' was' : 's were'} not approved: read the note, edit and save to send it again.` : ''}</span></div>` : ''}
         ${list.length ? `<div class="stack">${list.map(d => `<article class="card order-row">
             <div><h3 class="h4">${esc(d.title)}</h3>
-              <div class="small muted">${Number(d.deal_price_rm) > 0 ? X.fmtRM(d.deal_price_rm) : 'Free'}${Number(d.cashback_pct) ? ` · ${+d.cashback_pct}% cashback` : ''}${d.coins_reward ? ` · +${d.coins_reward} coins` : ''}${d.stock_limit ? ` · limit ${d.stock_limit}` : ''} · ${d.expires_at ? 'until ' + X.fmtDate(d.expires_at) : 'no end date'}</div></div>
-            <div class="order-side">${d.is_active ? '<span class="status st-ok">Live</span>' : '<span class="status st-muted">Paused</span>'}
-              <a class="btn btn-ghost btn-sm" href="#/deal/${d.id}">View</a>
-              <button class="btn btn-secondary btn-sm" data-deal-edit="${d.id}">Edit</button></div>
-          </article>`).join('')}</div>` : `<div class="card empty"><div class="empty-icon">${icon('tag')}</div><h3>No deals yet</h3><p>Create a deal and it goes live on the Student Deals page right away.</p></div>`}`);
+              <div class="small muted">${Number(d.deal_price_rm) > 0 ? X.fmtRM(d.deal_price_rm) : 'Free'}${Number(d.cashback_pct) ? ` · ${+d.cashback_pct}% cashback` : ''}${d.coins_reward ? ` · +${d.coins_reward} coins` : ''}${d.stock_limit ? ` · limit ${d.stock_limit}` : ''} · ${d.expires_at ? 'until ' + X.fmtDate(d.expires_at) : 'no end date'}</div>
+              ${d.review_status === 'rejected' && d.review_note ? `<div class="small" style="margin-top:6px;color:var(--bad)"><strong>Explora team:</strong> ${esc(d.review_note)}</div>` : ''}
+              ${d.review_status === 'pending' ? '<div class="small muted" style="margin-top:6px">Students will see this deal once the Explora team approves it.</div>' : ''}</div>
+            <div class="order-side">${dealState(d)}
+              ${d.review_status === 'approved' ? `<a class="btn btn-ghost btn-sm" href="#/deal/${d.id}">View</a>` : ''}
+              <button class="btn btn-secondary btn-sm" data-deal-edit="${d.id}">${d.review_status === 'rejected' ? 'Edit and resend' : 'Edit'}</button></div>
+          </article>`).join('')}</div>` : `<div class="card empty"><div class="empty-icon">${icon('tag')}</div><h3>No deals yet</h3><p>Create a deal. Once the Explora team approves it, it appears on the Student Deals page.</p></div>`}`);
       $('[data-deal-new]').addEventListener('click', () => dealForm(m, null));
       $$('[data-deal-edit]').forEach(b => b.addEventListener('click', () => dealForm(m, list.find(d => d.id === b.dataset.dealEdit))));
     }).catch(fail);
@@ -196,7 +224,8 @@
       <div class="field"><label for="f-exp">Ends on (optional)</label><input id="f-exp" type="date" min="${today()}" value="${d && d.expires_at ? d.expires_at.slice(0, 10) : ''}"><span class="err" id="e-exp"></span></div>
       <div class="field"><label for="f-elig">Who can use it</label><input id="f-elig" maxlength="200" value="${esc(v('eligibility', 'Monash University Malaysia students'))}"></div>
       <div class="field"><label for="f-terms">Terms</label><textarea id="f-terms" rows="2" maxlength="800" placeholder="e.g. Dine-in only. One per visit.">${esc(v('terms'))}</textarea></div>
-      <label class="check"><input type="checkbox" id="f-active" ${!d || d.is_active ? 'checked' : ''}> Live (students can see and get it)</label>
+      <label class="check"><input type="checkbox" id="f-active" ${!d || d.is_active ? 'checked' : ''}> Live (students can see and get it once approved)</label>
+      <p class="small muted" style="margin-top:8px">${icon('shield', 'icon-sm')} ${d ? 'Changes to the title, description, prices, cashback, coins or terms are checked by the Explora team again before students see them. Pausing, stock and end date take effect straight away.' : 'The Explora team checks new deals before students see them, usually within a day.'}</p>
       <div class="form-error" role="alert" tabindex="-1" hidden></div>
       <div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" type="submit">${d ? 'Save changes' : 'Create deal'}</button></div>
     </form>`, dlg => dlg.querySelector('#dealForm').addEventListener('submit', async e => {
@@ -222,7 +251,9 @@
         const { error } = d ? await B.sb.from('deals').update(row).eq('id', d.id) : await B.sb.from('deals').insert({ ...row, merchant_id: m.id });
         if (error) throw new Error(B.friendly(error));
         U.closeDialog();
-        U.toast(d ? 'Deal saved' : 'Deal created', { icon: 'check' });
+        const { data: now } = await B.sb.from('deals').select('review_status').eq('merchant_id', m.id).order('updated_at', { ascending: false }).limit(1);
+        const waiting = now && now[0] && now[0].review_status === 'pending';
+        U.toast(waiting ? 'Saved and sent to the Explora team for review' : 'Deal saved', { icon: 'check' });
         B.loadPublic().catch(() => {});
         U.rerender();
       } catch (err) { U.busy(btn, false); U.formError(f, err.message); }
@@ -565,4 +596,9 @@
       });
     }).catch(fail);
   }
+  B.on(what => {
+    if (what !== 'auth' || !X.store.vendorIntent() || !X.store.user()) return;
+    if (B.merchant) { X.store.setVendorIntent(false); return; }
+    if (!/^#\/merchant/.test(location.hash) && !/^#\/(signin|signup)/.test(location.hash)) location.hash = '#/merchant';
+  });
 })();

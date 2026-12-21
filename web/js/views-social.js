@@ -214,7 +214,8 @@
   const chatName = c => (c.kind === 'direct' ? (c.other ? c.other.name : 'Former friend') : c.name);
   function preview(c) {
     if (!c.last) return c.kind === 'group' ? 'Group created' : 'Say hi!';
-    const body = c.last.body.replace(/^\[place:(\d+)\]\s*/, (m, id) => `📍 ${X.byId[+id] ? X.byId[+id].name : 'a place'} `);
+    const body = c.last.body.replace(/^\[place:(\d+)\]\s*/, (m, id) => `📍 ${X.byId[+id] ? X.byId[+id].name : 'a place'} `)
+      .replace(PIN_RE, (m, lat, lng, ic, col, label) => `📌 ${safeLabel(label)} ${m.slice(m.indexOf(']') + 1).trim()}`.trim());
     if (!c.last.user_id) return body;
     const me = B.session && c.last.user_id === B.session.user.id;
     return `${me ? 'You' : c.kind === 'group' ? c.last.sender.split(' ')[0] : ''}${me || c.kind === 'group' ? ': ' : ''}${body}`;
@@ -301,6 +302,10 @@
   };
 
   function msgBody(m) {
+    const pin = !m.deleted_at && parsePin(m.body);
+    if (pin) {
+      return `<a class="shared-place shared-pin" href="${esc(X.sharedPinLink(pin))}"><span class="pin-glyph" style="--pc:${X.PIN_COLOR[pin.color]}">${icon(X.PIN_ICON[pin.icon], 'icon-sm')}</span><span><strong>${esc(pin.label)}</strong><span class="small">Map pin · tap to open on the map</span></span></a>${pin.text ? `<div class="bubble-text">${esc(pin.text)}</div>` : ''}`;
+    }
     const pm = m.body.match(/^\[place:(\d+)\]\s*([\s\S]*)$/);
     if (pm && !m.deleted_at && X.byId[+pm[1]]) {
       const p = X.byId[+pm[1]];
@@ -501,18 +506,39 @@
   }
 
   // ==================================================================
-  // Share a place to a chat (button on place pages)
+  // Share a place or a map pin to a chat
   // ==================================================================
-  async function sharePlace(placeId) {
-    const U = ui();
+  // Pins travel as "[pin:lat,lng,icon,colour,label] optional message". The
+  // label is URI-encoded so it can't break the format; the private note is
+  // never sent.
+  const PIN_RE = /^\[pin:(-?\d{1,3}\.\d{1,7}),(-?\d{1,3}\.\d{1,7}),([a-z]{1,10}),([a-z]{1,10}),([^\]\s]{1,200})\]/;
+  function safeLabel(enc) { try { return decodeURIComponent(enc).slice(0, 40); } catch { return 'Map pin'; } }
+  function parsePin(body) {
+    const m = String(body).match(PIN_RE);
+    if (!m) return null;
+    const lat = +m[1], lng = +m[2];
+    if (lat < 2.9 || lat > 3.25 || lng < 101.45 || lng > 101.75) return null;
+    return { lat, lng, icon: X.PIN_ICON[m[3]] ? m[3] : 'star', color: X.PIN_COLOR[m[4]] ? m[4] : 'orange', label: safeLabel(m[5]) || 'Map pin', text: body.slice(m[0].length).trim() };
+  }
+  const pinBody = (pin, text) => `[pin:${(+pin.lat).toFixed(6)},${(+pin.lng).toFixed(6)},${pin.icon || 'star'},${pin.color || 'orange'},${encodeURIComponent(String(pin.label).slice(0, 40))}] ${text}`.trim();
+
+  function sharePlace(placeId) {
     const p = X.byId[placeId];
-    if (!X.store.user() || !B.configured) { U.go(`#/signin?next=${encodeURIComponent('/place/' + placeId)}`); return; }
+    shareDialog(p.name, '/place/' + placeId, text => `[place:${placeId}] ${text}`.trim(), 'Lunch here at 1?');
+  }
+  function sharePin(pin) {
+    shareDialog(pin.label, '/map', text => pinBody(pin, text), 'Meet here?');
+  }
+  async function shareDialog(name, backPath, makeBody, hint) {
+    const U = ui();
+    if (!X.store.user() || !B.configured) { U.go(`#/signin?next=${encodeURIComponent(backPath)}`); return; }
     let chats;
     try { chats = await B.rpc('my_chats'); } catch (err) { U.toast(err.message, { icon: 'info' }); return; }
     U.openDialog(`<form class="dlg-body" id="shareForm" novalidate>
-      <div class="dlg-head"><h2>Send ${esc(p.name)}</h2><button class="icon-btn" type="button" data-close aria-label="Close">${icon('x')}</button></div>
+      <div class="dlg-head"><h2>Send ${esc(name)}</h2><button class="icon-btn" type="button" data-close aria-label="Close">${icon('x')}</button></div>
+      ${chats.length ? '<p class="small muted" style="margin:0 0 6px">Choose a friend or group chat.</p>' : ''}
       ${chats.length ? `<div class="pick-list">${chats.map((c, i) => `<label class="pick">${chatAvatar(c)}<span><strong>${esc(chatName(c))}</strong></span><input type="radio" name="chat" value="${c.id}" ${i ? '' : 'checked'}></label>`).join('')}</div>
-        <div class="field"><label for="f-sh">Add a message <span class="muted">(optional)</span></label><input id="f-sh" maxlength="300" placeholder="Lunch here at 1?"></div>
+        <div class="field"><label for="f-sh">Add a message <span class="muted">(optional)</span></label><input id="f-sh" maxlength="300" placeholder="${esc(hint)}"></div>
         <div class="form-error" role="alert" tabindex="-1" hidden></div>
         <div class="dlg-actions"><button class="btn btn-ghost" type="button" data-close>Cancel</button><button class="btn btn-primary" type="submit">${icon('send')} Send</button></div>`
         : `<p class="muted">You have no chats yet. Add a friend first.</p><div class="dlg-actions"><a class="btn btn-primary" href="#/friends">Find friends</a></div>`}
@@ -524,9 +550,10 @@
         if (!chat) return;
         const btn = f.querySelector('button[type="submit"]'); U.busy(btn, true, 'Sending…');
         try {
-          await B.rpc('send_message', { p_chat: chat.value, p_body: `[place:${placeId}] ${f.querySelector('#f-sh').value.trim()}`.trim() });
+          await B.rpc('send_message', { p_chat: chat.value, p_body: makeBody(f.querySelector('#f-sh').value.trim()) });
+          const c = chats.find(x => x.id === chat.value);
           U.closeDialog();
-          U.toast('Sent', { icon: 'check' });
+          U.toast(`Sent to ${c ? chatName(c) : 'the chat'}`, { icon: 'check', link: { label: 'Open chat', href: '#/chat/' + chat.value } });
         } catch (err) { U.busy(btn, false); U.formError(f, err.message); }
       });
     });
@@ -536,5 +563,5 @@
     if (b) sharePlace(+b.dataset.sharePlace);
   });
 
-  X.social = { refreshUnread, startUnread };
+  X.social = { refreshUnread, startUnread, sharePin, parsePin };
 })();

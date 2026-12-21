@@ -1244,3 +1244,113 @@ fieldset.field legend { font-weight: 700; font-size: 14px; margin-bottom: 6px; p
 .wheel-hub { background: #0F4C5C; color: #fff; }
 [data-theme="dark"] .wheel-hub { background: #1E1A12; color: #F6EEDF; border-color: #F6EEDF; }
 .wheel.picking .seg { opacity: .3; }
+
+/* ==========================================================================
+   Detailed map (OpenStreetMap layers), live hubs and "coming soon"
+   ========================================================================== */
+:root {
+  --map-res: #F0E7D5; --map-com: #F2E4D2; --map-campus: #E6EDE4; --map-park: #F6E3C6; --map-green: #D6E8CC; --map-parking: #ECE6DA;
+  --map-bld: #E3D7C2; --map-bld-edge: #D2C2A6; --map-bld-tall: #D9CBB1;
+  --map-mw: #FBD99A; --map-mw-edge: #E0B467; --map-major: #FFF3D6; --map-major-edge: #E2CC9C; --map-foot: #C8B696;
+  --map-soon: #A9A39A; --map-mask: rgba(70, 70, 64, .16);
+}
+[data-theme="dark"] {
+  --map-res: #1C2D23; --map-com: #213126; --map-campus: #1D3229; --map-park: #2B2A1C; --map-green: #1F3A27; --map-parking: #22302A;
+  --map-bld: #2A3A30; --map-bld-edge: #354A3C; --map-bld-tall: #304337;
+  --map-mw: #5A4A2A; --map-mw-edge: #6E5A33; --map-major: #3A3528; --map-major-edge: #4A4231; --map-foot: #4C5A4C;
+  --map-soon: #6F6A61; --map-mask: rgba(0, 0, 0, .32);
+}
+.map-svg .lu-res { fill: var(--map-res); }
+.map-svg .lu-com { fill: var(--map-com); }
+.map-svg .lu-campus { fill: var(--map-campus); }
+.map-svg .lu-park { fill: var(--map-park); }
+.map-svg .lu-green { fill: var(--map-green); }
+.map-svg .lu-parking { fill: var(--map-parking); }
+.map-svg .rd-edge, .map-svg .rd, .map-svg .rd-foot { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.map-svg .rd-edge { stroke: var(--map-road-edge); }
+.map-svg .rd { stroke: var(--map-road); }
+.map-svg .rd-edge.rd-motorway { stroke: var(--map-mw-edge); }
+.map-svg .rd.rd-motorway { stroke: var(--map-mw); }
+.map-svg .rd-edge.rd-major { stroke: var(--map-major-edge); }
+.map-svg .rd.rd-major { stroke: var(--map-major); }
+.map-svg .rd-foot { stroke: var(--map-foot); stroke-dasharray: 1.6 1.4; }
+.map-svg .brt { vector-effect: non-scaling-stroke; stroke-width: 3.5px; stroke-dasharray: 9 6; }
+.map-svg .bld { fill: var(--map-bld); stroke: var(--map-bld-edge); stroke-width: .35; }
+.map-svg .bld-tall { fill: var(--map-bld-tall); }
+.map-svg .hub { fill: color-mix(in srgb, var(--hub) 26%, transparent); stroke: var(--hub); stroke-width: 2.5px; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+[data-theme="dark"] .map-svg .hub { fill: color-mix(in srgb, var(--hub) 38%, transparent); }
+.map-svg .zone-mask { fill: var(--map-mask); pointer-events: none; }
+.map-svg .zone-edge { fill: none; stroke: var(--heading); stroke-opacity: .4; stroke-width: 2px; vector-effect: non-scaling-stroke; stroke-dasharray: 8 6; pointer-events: none; }
+.map-svg[data-zoom="far"] .rd-foot, .map-svg[data-zoom="far"] .rd-service, .map-svg[data-zoom="far"] .bld { stroke-width: 0; }
+.map-svg[data-zoom="far"] .rd-foot { display: none; }
+.map-svg .labels { pointer-events: none; }
+.map-svg .lbl { paint-order: stroke; stroke: var(--map-land); stroke-width: .25em; stroke-linejoin: round; }
+.map-svg .lbl-road, .map-svg .lbl-road-minor { font-weight: 700; letter-spacing: .02em; fill: color-mix(in srgb, var(--map-label) 100%, transparent); }
+.map-svg .lbl-poi { font-weight: 800; letter-spacing: .03em; fill: var(--heading); opacity: .7; }
+.map-svg .lbl-poi-soft { font-weight: 700; letter-spacing: .03em; opacity: .55; }
+.map-svg .lbl-district { letter-spacing: .14em; opacity: .55; }
+.map-svg .hub-tag rect { fill: var(--hub); stroke: var(--surface-solid); }
+.map-svg .hub-tag text { fill: #fff; font-family: var(--font); font-weight: 800; text-anchor: middle; letter-spacing: .02em; }
+.map-svg .pin-name { fill: var(--heading); stroke: var(--surface-solid); paint-order: stroke; font-family: var(--font); font-weight: 800; text-anchor: middle; pointer-events: none; }
+.map-svg .pin.soon .pin-dot { opacity: .85; }
+.map-svg .upin.shared .pin-dot { stroke: var(--heading); stroke-width: 2.4; }
+.map-credit { position: absolute; right: 10px; bottom: 8px; z-index: 3; font-size: 10.5px; font-weight: 600; color: var(--muted); background: color-mix(in srgb, var(--surface-solid) 85%, transparent); padding: 2px 7px; border-radius: 6px; text-decoration: none; }
+.map-credit:hover { text-decoration: underline; }
+.map-legend { max-width: calc(100% - 200px); }
+@media (max-width: 700px) { .map-legend { display: none; } }
+.map-legend .lg-soon { background: var(--map-soon); }
+.map-list button.soon { opacity: .62; }
+.map-list button.soon img { filter: grayscale(1); }
+.soon-text { color: var(--muted); font-weight: 800; }
+.soon-note { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; background: var(--chip); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; color: var(--text); }
+.soon-note .icon { flex: none; margin-top: 2px; color: var(--muted); }
+.soon-banner { margin: 16px 0 4px; font-size: 14.5px; }
+.preview-top.soon img { filter: grayscale(1); opacity: .75; }
+.pcard.soon .pcard-media img { filter: grayscale(.9); opacity: .78; }
+.pcard.soon .pcard-title, .pcard.soon .pcard-sub { color: var(--muted); }
+.badge-soon { background: rgba(40, 40, 36, .78); color: #fff; }
+.pcard-media .badge-soon { position: absolute; left: 10px; top: 10px; }
+
+/* ---------- admin notifications ---------- */
+.count-alert { background: var(--bad); color: #fff; box-shadow: 0 0 0 2px var(--surface-solid); }
+[data-theme="dark"] .count-alert { background: #E5483A; }
+.admin-btn.has-alert .icon { color: var(--bad); }
+.admin-btn.has-alert .icon { animation: bell-nudge 2.4s ease-in-out 1; transform-origin: 50% 10%; }
+@keyframes bell-nudge { 0%, 70%, 100% { transform: rotate(0); } 75% { transform: rotate(14deg); } 82% { transform: rotate(-12deg); } 89% { transform: rotate(8deg); } }
+.count-pill { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 11.5px; font-weight: 800; line-height: 1; vertical-align: 1px; }
+.count-pill[hidden] { display: none; }
+.menu-admin { display: flex; align-items: center; }
+.avatar.has-alert { position: relative; }
+.avatar.has-alert::after { content: ''; position: absolute; top: -1px; right: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 2px var(--surface-solid); }
+.admin-summary { display: flex; gap: 10px; align-items: center; margin: -6px 0 18px; padding: 10px 14px; border-radius: 12px; background: var(--pending-bg); color: var(--text); font-size: 14px; }
+.admin-summary .icon { color: var(--pending); flex: none; }
+.admin-summary a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.deal-review-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.deal-review .deal-facts { margin: 12px 0; }
+.deal-review .actions-row { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- vendor sign-up ---------- */
+.acct-type { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; border: 0; padding: 0; margin: 18px 0 4px; }
+.acct-type legend { font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+.acct-opt { position: relative; cursor: pointer; }
+.acct-opt input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.acct-opt > span { display: grid; gap: 2px; height: 100%; padding: 12px 14px; border-radius: 14px; border: 1.5px solid var(--border-strong); background: var(--surface-solid); }
+.acct-opt > span .icon { color: var(--heading); margin-bottom: 4px; }
+.acct-opt small { color: var(--muted); font-size: 12.5px; }
+.acct-opt input:checked + span { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent); }
+.acct-opt input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.vendor-hint { margin-top: 6px; }
+.vendor-landing { display: grid; grid-template-columns: 1.3fr 1fr; gap: 22px; align-items: start; }
+@media (max-width: 860px) { .vendor-landing { grid-template-columns: 1fr; } }
+.vendor-steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.vendor-steps li { display: flex; gap: 14px; align-items: flex-start; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 14px 16px; }
+.step-n { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--heading); color: var(--surface-solid); font-weight: 800; }
+.vendor-cta .btn-block { margin-top: 14px; }
+.vendor-band { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: center; margin: 40px 0 8px; padding: 22px 24px; border-radius: 22px; background: var(--tip-blue); border: 1px solid var(--border); }
+.vendor-band h2 { font-size: 20px; }
+.vendor-band p { margin-top: 4px; color: var(--muted); font-size: 14.5px; }
+.vendor-band-icon { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--heading); color: var(--surface-solid); }
+@media (max-width: 700px) { .vendor-band { grid-template-columns: 1fr; text-align: left; } .vendor-band-icon { display: none; } }
+
+/* ---------- shared pins in chat ---------- */
+.shared-pin .pin-glyph { margin: 4px 6px 4px 4px; }

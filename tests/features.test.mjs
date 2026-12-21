@@ -146,6 +146,7 @@ ok('new background cosmetics can be bought', bought.item === 'bg-campus');
 
 // voucher redemption also stamps the passport
 const freeDeal = await as(db, mer, tx => one(tx, `insert into public.deals (merchant_id, title, deal_price_rm, coins_reward) values ($1, 'Free cookie', 0, 5) returning id`, [store.id]));
+if (await one(db, `select 1 from pg_type where typname = 'deal_review'`)) await rpc(db, admin, 'admin_review_deal', { p_deal: freeDeal.id, p_approve: true });
 await rpc(db, kim, 'create_deal_order', { p_deal_id: freeDeal.id });
 const kv = await one(db, 'select redemption_code from public.user_vouchers where user_id = $1', [kim.id]);
 await rpc(db, mer, 'merchant_redeem_voucher', { p_code: kv.redemption_code });
